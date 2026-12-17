@@ -189,53 +189,103 @@ namespace Singray.MixedReality.Toolkit.XvXR.Input
             }
         }
 
+        // G2 left-hand trim in headset space. The MR view is off-axis, so this is a
+        // starting calibration, not an angle measured directly from the recording.
+        private const float LeftInwardDegrees = 6f;
+        private const float MaxIndexAssistDegrees = 2f;
+        private Vector3 leftWebOffset;
+        private float leftIndexAssist;
+        private bool leftAnchorReady;
+
+        private void AdjustLeftPointer(ref MixedRealityPose pointer, MixedRealityPose palm, Transform head)
+        {
+            Vector3 knuckle = pointer.Position;
+            Vector3 fromPalm = knuckle - palm.Position;
+            float reach = fromPalm.sqrMagnitude;
+            if (!(reach > .005f * .005f && reach < .12f * .12f))
+            {
+                // The SDK may temporarily return a missing joint at (0, 0, 100).
+                pointer.Position = palm.Position;
+                leftAnchorReady = false;
+            }
+            else
+            {
+                // Stop adapting before the tips meet. The ray can still be dragged
+                // with the hand, without chasing the curling index finger or thumb.
+                bool closing = TryGetJoint(TrackedHandJoint.ThumbTip, out var thumbTip)
+                    && TryGetJoint(TrackedHandJoint.IndexTip, out var indexTip)
+                    && (thumbTip.Position - indexTip.Position).sqrMagnitude < .05f * .05f;
+                if (!closing && TryGetJoint(TrackedHandJoint.ThumbProximalJoint, out var thumb)
+                    && TryGetJoint(TrackedHandJoint.IndexMiddleJoint, out var index))
+                {
+                    Vector3 web = thumb.Position - knuckle;
+                    Vector3 finger = index.Position - knuckle;
+                    if (web.sqrMagnitude > .012f * .012f && web.sqrMagnitude < .12f * .12f
+                        && finger.sqrMagnitude > .012f * .012f && finger.sqrMagnitude < .08f * .08f)
+                    {
+                        // Anchor near the web, using the proximal joints rather than the tips.
+                        Vector3 offset = Quaternion.Inverse(palm.Rotation) * Vector3.ClampMagnitude(web * .32f, .018f);
+                        float lateral = Vector3.Dot(finger.normalized - pointer.Forward, head.right);
+                        float assist = Mathf.Clamp(lateral * 6f, -MaxIndexAssistDegrees, MaxIndexAssistDegrees);
+                        float blend = leftAnchorReady ? 1f - Mathf.Exp(-Time.unscaledDeltaTime / .055f) : 1f;
+                        leftWebOffset = Vector3.Lerp(leftWebOffset, offset, blend);
+                        leftIndexAssist = Mathf.Lerp(leftIndexAssist, assist, blend);
+                        leftAnchorReady = true;
+                    }
+                }
+                if (leftAnchorReady)
+                    pointer.Position += palm.Rotation * leftWebOffset;
+            }
+
+            float yaw = LeftInwardDegrees + (leftAnchorReady ? leftIndexAssist : 0f);
+            pointer.Rotation = Quaternion.AngleAxis(yaw, head.up) * pointer.Rotation;
+        }
+
+        // Evaluate the left palm as a virtual right palm in the headset's mirror plane.
+        // MRTK levels the pivot, so swapping only its handedness is asymmetric under roll.
+        private Quaternion PointerRotation(Vector3 palm, Transform head)
+        {
+            Vector3 normal = GetPalmNormal();
+            if (ControllerHandedness != Handedness.Left)
+                return Aim(palm, normal, head, ControllerHandedness);
+
+            // HandRay belongs to this controller. No live right hand or shared filter is needed.
+            Vector3 axis = head.right;
+            Vector3 mirroredPalm = head.position + Vector3.Reflect(palm - head.position, axis);
+            Quaternion rotation = Aim(mirroredPalm, Vector3.Reflect(normal, axis), head, Handedness.Right).normalized;
+
+            // Reflect the pitch-adjusted basis before the left-only web and index correction.
+            return Quaternion.LookRotation(
+                Vector3.Reflect(rotation * Vector3.forward, axis),
+                Vector3.Reflect(rotation * Vector3.up, axis));
+        }
+
+        private Quaternion Aim(Vector3 palm, Vector3 normal, Transform head, Handedness side)
+        {
+            HandRay.Update(palm, normal, head, side);
+            Quaternion rotation = Quaternion.LookRotation(HandRay.Ray.direction);
+            rotation.x *= 0.8f; // Keep the existing G2 right-hand response.
+            return rotation;
+        }
+
         /// <summary>
         /// Updates the visibility of the hand ray and raises input system events based on joint pose data.
         /// </summary>
         protected void UpdateInteractions()
         {
-            MixedRealityPose pointerPose = jointPoses[TrackedHandJoint.Palm];
             MixedRealityPose gripPose = jointPoses[TrackedHandJoint.Palm];
-            MixedRealityPose indexPose = jointPoses[TrackedHandJoint.IndexTip];
-            // Only update the hand ray if the hand is in pointing pose
+            MixedRealityPose pointerPose = gripPose;
             if (IsInPointingPose)
             {
-                /*
-                if (xvxrHand.HandEnum == HandEnum.LeftHand)
-                {
-                    HandRay.Update(pointerPose.Position , GetPalmNormal() - new Vector3(1f, 0, 0), CameraCache.Main.transform, ControllerHandedness);
-                }
-                else
-                {
-                    HandRay.Update(pointerPose.Position, GetPalmNormal(), CameraCache.Main.transform, ControllerHandedness);
-                }
-                */
-                HandRay.Update(pointerPose.Position, GetPalmNormal(), CameraCache.Main.transform, ControllerHandedness);
-                Ray ray = HandRay.Ray;
-                
-                pointerPose.Position = jointPoses[TrackedHandJoint.IndexKnuckle].Position;//ray.origin;
-                /*
-                if (xvxrHand.HandEnum == HandEnum.LeftHand)
-                {
-                    Quaternion v = Quaternion.LookRotation(ray.direction) * Quaternion.Euler(0, 15, 0);
-                    v.x = v.x * 0.8f;
-                    pointerPose.Rotation = v;
-                }
-                else
-                {
-                    Quaternion v = Quaternion.LookRotation(ray.direction);
-                    v.x = v.x * 0.8f;
-                    pointerPose.Rotation = v;
-                }
-                */
-                Quaternion v = Quaternion.LookRotation(ray.direction);
-                v.x = v.x * 0.8f;
-                pointerPose.Rotation = v;
-
-                //pointerPose.Rotation = Quaternion.LookRotation(ray.direction);
-                //pointerPose.Rotation = Quaternion.LookRotation(ray.direction, transform.up); //Quaternion.LookRotation(ray.direction, transform.up);
-                // pointerPose.Rotation = Quaternion.LookRotation(ray.direction + new Vector3(0.1f, 0, 0));
-                //pointerPose.Rotation = Quaternion.LookRotation(Vector3.forward);
+                Transform head = CameraCache.Main.transform;
+                pointerPose.Position = jointPoses[TrackedHandJoint.IndexKnuckle].Position;
+                pointerPose.Rotation = PointerRotation(gripPose.Position, head);
+                if (ControllerHandedness == Handedness.Left)
+                    AdjustLeftPointer(ref pointerPose, gripPose, head);
+            }
+            else
+            {
+                leftAnchorReady = false;
             }
 
             CoreServices.InputSystem?.RaiseSourcePoseChanged(InputSource, this, gripPose);
