@@ -57,6 +57,17 @@ Scene paths below are relative to `Assets/XRFoundation/SampleScenes/`.
 
 The checked-in Build Settings currently contain only the Camera Viewer scene. To launch another entry point, open **File > Build Settings**, add that scene, and place it first among enabled scenes. Opening a scene in the Editor does not automatically change the scene launched by a previously built APK.
 
+### G2 standalone samples
+
+Use **Singray > Toolkit > Build Scenes** in the Editor. QR Code and Device Info use the same prefabs in standalone scenes and the Hub. Some legacy scenes are inputs to the Hub generator.
+
+| Build entry | Operation | Expected result |
+| --- | --- | --- |
+| QRCode | Select **Scan / Stop**, point at a QR code and select again to stop. | The first nonempty UTF-8 result appears as plain text. Links stay inactive. |
+| DeviceInfo | Select **IMU / Stop**, move the headset and stop sampling. | Motion readings refresh up to ten times per second. Editor values are simulated. |
+| Calibration | Select **Read and Save** after startup. | Check the logged JSON path under application storage. Inspect three RGB modes, ToF and camera indices 0 through 3. Legacy stereo fallback provides two cameras. |
+| Rgbd | Select a pixel on a target at a known distance. | Compare the headset-to-point distance in meters with a physical measurement. Invalid points clear the previous values. |
+
 ### SDK Samples Hub
 
 The hub keeps a shared XR rig and instantiates feature module prefabs. Select a category, then a sample. Use the Home action to leave the active sample; Escape or Backspace also returns home when a sample is active. Where the left-hand menu is available, its controls include Samples, Home, Hide, and MR Recording.
@@ -66,9 +77,9 @@ The hub provides the following modules:
 | Category | Modules | Suggested verification |
 | --- | --- | --- |
 | Sensors & Cameras | Camera Viewer, RGBD, ToF Point Cloud, MR Video Capture | Start one feature, inspect its output, and stop it before switching |
-| Spatial Understanding | Plane Detection, Spatial Map, Spatial Mesh, Tag Recognizer | Use a textured environment and the appropriate marker or map data |
+| Spatial Understanding | QR Code, Spatial Map, Spatial Mesh, Tag Recognizer | Use a textured environment and the appropriate marker or map data |
 | Interaction | Keyboard, Static Gesture, MRTK2 | Verify text entry, gestures, hand rays, and UI selection on hardware |
-| Media & System | Media Recorder, RTSP Streamer, System Settings | Verify recording output, network streaming, and device settings |
+| Media & System | Media Recorder, Device Info & IMU, System Settings | Verify recordings, motion samples and device settings |
 
 Additional feature scenes exist under the sample folders, including Bluetooth, Wi-Fi, and speech examples. Their presence does not guarantee support on every G2 hardware or firmware configuration.
 
@@ -178,7 +189,7 @@ Photography and recording continue to use the shared SDK recording menu/API; thi
 
 MR cleanup validation passed 1556 layout/reference checks and 35 runtime checks, including synthetic RGB/virtual/MR renders, first-frame gates, shared ownership, pending-start cancellation and JPG encode/file/decode. Physical alignment, controller operation, native MP4 video/audio, RTSP, FPS and repeated device transitions still require G2 testing. Development evidence is under `Builds/MRCleanup_20261030`.
 
-**RTSP:** Configure the sample's streaming settings for your network and receiving client before starting. Verify connectivity separately from camera capture.
+**RTSP** controls are hidden in the Hub pending playback verification.
 
 **System settings:** Test brightness, volume, and other supported settings on the device. The product-level brightness API clamps requests to levels 1 through 9.
 
@@ -211,7 +222,7 @@ The following failures were reported for `SDKSamples`. Code corrections are incl
 | --- | --- | --- | --- |
 | RGBD | Open the sample (capture starts automatically); move the device; use arrow keys to select center, corners, and nearby objects; exit/re-enter; verify another RGB/depth consumer survives RGBD stop | Original layout, live RGB preview, selected image point matching the world sphere when valid, no stale sphere when data is unavailable, correct shared-stream cleanup | Pending |
 | ToF Point Cloud | Start the module's point-cloud controls without keyboard input; view nearby geometry; stop and restart | Visible, updating points with plausible scale and orientation | Pending |
-| Plane Detection | Start detection facing a textured planar surface; return Home and repeat | Responsive UI, detected planes when supported, and no crash | Pending |
+| QR Code | Scan a known code and remove it, then stop and restart | Text matches the code and clears when results expire |
 | Spatial Map | Start scanning; toggle feature points; save, await completion, then load the saved path | No crash; valid map file and completion events; feature points when available | Pending |
 
 For every row, record the APK commit, device model, firmware, settings, and pass/fail result. Capture device screenshots or video for visible output and logcat for errors. Repeat entry/exit and application pause/resume. If a startup readiness timeout appears, investigate device initialization before treating missing output as a rendering problem.

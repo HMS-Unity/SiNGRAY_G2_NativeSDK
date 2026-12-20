@@ -397,3 +397,11 @@ The AI Talk implementation and sample have been removed; they are no longer supp
 The recorded project editor is Unity `2022.3.62f3`. Managed runtime and Editor compilation completed with no errors, with existing warnings. Eight plane-parser checks passed. Device verification of RGBD, ToF Point Cloud, Plane Detection, and Spatial Map remains pending; see the [regression checklist](Demo-and-User-Guide.md#device-regression-checklist).
 
 Replacing an AAR can change native behavior without changing any C# signature. Validate startup, frame delivery, timestamps, sensor settings, pause/resume, and shutdown on the target firmware after a native library update. The documented interfaces were checked against source; this reference is not a claim that device regression tests have passed for the current binary.
+
+## G2 input and diagnostics
+
+The **Left Hand Ray** fields on the active XvXRInput component apply to the left MRTK pointer. Defaults turn the ray inward by 6 degrees, limit index assistance to 2 degrees either way, and move the origin 32 percent toward the thumb with an 18 mm cap. Smoothing uses a 55 ms time constant. Below 50 mm fingertip separation, adjustments freeze while the palm can still move. MRTK determines selection independently. Set smoothing to zero for immediate updates. Avoid duplicate application-side compensation.
+
+Set `MyDebugTool.MinimumSeverity = MyDebugTool.Severity.Warning` to suppress informational messages from MyDebugTool. Other levels are `Info` (default) and `Error`. Existing `logEnable` and `diagnosticsEnable` switches apply. Direct Unity and native logs have separate controls.
+
+`XvSystemSettingManager.SetElectrochromicLevel(int)` clamps to 0 through 7. `AdjustElectrochromicLevel(int)` accepts a relative change. `GetElectrochromicLevel()` returns the cache, initially 1. `HasAppliedElectrochromicLevel` indicates a previously accepted request. Verify the optical effect on hardware.

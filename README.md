@@ -2,6 +2,17 @@
 
 Native SDK and Unity integration for SiNGRAY G2 AR devices, including Android native libraries, MRTK2 integration, sensor APIs, and sample applications.
 
+## Update log
+
+### 2026-12-20 | G2 sample catalog and input settings
+
+- Open [SDKSamples](Assets/XRFoundation/SampleScenes/SDKSampleHub/Scenes/SDKSamples.unity) for the 14-module Hub. **Spatial Understanding > QR Code** displays decoded text. **Media & System > Device Info & IMU** shows the device model, SDK version, runtime mode and motion data.
+- Choose **Singray > Toolkit > Build Scenes** for separate [QRCode](Assets/XRFoundation/SampleScenes/QRCode/Scenes/QRCode.unity), [DeviceInfo](Assets/XRFoundation/SampleScenes/DeviceInfo/Scenes/DeviceInfo.unity) and [Calibration](Assets/XRFoundation/SampleScenes/Calibration/Scenes/Calibration.unity) builds. Calibration exports RGB, ToF and fisheye data to JSON.
+- RGBD shows the selected pixel, world coordinates and distance from the viewing camera in meters. The Hub uses the standalone preview orientation. System Settings adds electrochromic levels 0 through 7 and hides IPD controls pending verification.
+- Tune **XvXRInput > Left Hand Ray** and filter SDK messages by severity. See [input and diagnostics](Docs/API-Reference.md#g2-input-and-diagnostics).
+- Removed redundant Viewer and point cloud variants and the standalone eye tracking and plane detection scenes. Retired legacy BaseScene, speech, eye tracking, plane detection and AR301 build shortcuts. RTSP controls are hidden pending playback verification. Shared APIs and Hub source scenes remain available.
+- Unity checks covered six scenes, all 14 Hub module references, Hub regeneration, 21 resource lifecycle checks and Android script compilation. Camera accuracy, decoded content, motion data, lens shading and hand interaction still need G2 verification.
+
 ## Documentation
 
 - [Customer SDK Delivery](Docs/Delivery/README.md): integration files, dependency inventories, local review scope and clean-project acceptance checklist.
@@ -53,7 +64,7 @@ Actual Editor screenshot captured on October 7, 2026. It shows the Android targe
 
 ## Validation status
 
-Managed runtime and Editor compilation completed with no errors; existing warnings remain. Eight plane-parser checks passed. RGBD, ToF Point Cloud, Plane Detection, and Spatial Map still require regression testing on G2 hardware. These code changes do not establish that the reported device failures are resolved.
+Managed runtime and Editor compilation completed with no errors; existing warnings remain. Eight plane-parser checks passed. RGBD, ToF Point Cloud and Spatial Map still require regression testing on G2 hardware. These code changes do not establish that the reported device failures are resolved.
 
 This is a development build. Editor simulation does not validate native device behavior; test the selected features on the target G2 hardware and firmware before deployment. See the [device regression checklist](Docs/Demo-and-User-Guide.md#device-regression-checklist) for expected results and evidence to collect.
 
