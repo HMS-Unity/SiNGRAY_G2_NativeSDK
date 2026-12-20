@@ -63,7 +63,7 @@ namespace Singray.Foundation.SampleEditor
                 new SampleDefinition("ToF Point Cloud", "TofPointCloud"),
                 new SampleDefinition("MR Video Capture", "MRVideoCapture")),
             new CategoryDefinition("Spatial Understanding",
-                new SampleDefinition("Plane Detection", "PlaneDetection"),
+                new SampleDefinition("QR Code", "QRCode"),
                 new SampleDefinition("Spatial Map", "SpatialMap"),
                 new SampleDefinition("Spatial Mesh", "SpatialMesh"),
                 new SampleDefinition("Tag Recognizer", "TagRecognizer")),
@@ -73,7 +73,7 @@ namespace Singray.Foundation.SampleEditor
                 new SampleDefinition("MRTK2", "MRTK2")),
             new CategoryDefinition("Media & System",
                 new SampleDefinition("Media Recorder", "MediaRecorder"),
-                new SampleDefinition("RTSP Streamer", "RTSPStreamer"),
+                new SampleDefinition("Device Info & IMU", "DeviceInfo"),
                 new SampleDefinition("System Settings", "SystemSetting"))
         };
 
@@ -249,7 +249,7 @@ namespace Singray.Foundation.SampleEditor
             UnityEventTools.AddPersistentListener(home.OnClick, controller.ReturnHome);
             UnityEventTools.AddPersistentListener(hide.OnClick, controller.HideSamplesPanel);
             UnityEventTools.AddPersistentListener(record.OnClick, controller.ToggleMrRecording);
-            UnityEventTools.AddPersistentListener(stream.OnClick, controller.ToggleRtspStreaming);
+            stream.gameObject.SetActive(false);
 
             ButtonConfigHelper recordConfig = record.GetComponent<ButtonConfigHelper>();
             if (recordConfig == null)
@@ -354,22 +354,17 @@ namespace Singray.Foundation.SampleEditor
         private static Dictionary<string, GameObject> GenerateSampleModulePrefabs()
         {
             Dictionary<string, GameObject> modules = new Dictionary<string, GameObject>();
-            HashSet<string> expectedPrefabPaths = new HashSet<string>(
-                Categories.SelectMany(category => category.Samples)
-                    .Select(sample => ModuleFolder + "/" + sample.Scene + "SampleModule.prefab"));
-
-            foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { ModuleFolder }))
-            {
-                string existingPath = AssetDatabase.GUIDToAssetPath(guid);
-                if (existingPath.EndsWith("SampleModule.prefab") && !expectedPrefabPaths.Contains(existingPath))
-                {
-                    AssetDatabase.DeleteAsset(existingPath);
-                }
-            }
-
             foreach (SampleDefinition sample in Categories.SelectMany(category => category.Samples))
             {
-                if (sample.Scene == "Rgbd" || sample.Scene == "MRVideoCapture" || sample.Scene == "SpatialMap" || sample.Scene == "SpatialMesh" || sample.Scene == "TagRecognizer" || sample.Scene == "StaticGesture")
+                if (sample.Scene == "QRCode" || sample.Scene == "DeviceInfo")
+                {
+                    string path = $"Assets/XRFoundation/SampleScenes/{sample.Scene}/Prefabs/{sample.Scene}Demo.prefab";
+                    var demo = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                    if (demo == null) throw new FileNotFoundException("Missing sample prefab.", path);
+                    modules.Add(sample.Scene, demo);
+                    continue;
+                }
+                if (sample.Scene == "Viewer" || sample.Scene == "Rgbd" || sample.Scene == "MRVideoCapture" || sample.Scene == "SpatialMap" || sample.Scene == "SpatialMesh" || sample.Scene == "TagRecognizer" || sample.Scene == "StaticGesture")
                 {
                     // Preserve configured modules and their host layouts during regeneration.
                     string modulePath = ModuleFolder + "/" + sample.Scene + "SampleModule.prefab";

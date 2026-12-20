@@ -11,7 +11,4 @@ EditorBuildSettings:
   - enabled: 0
     path: Assets/XRFoundation/SampleScenes/TofPointCloud/Scenes/TofPointCloud.unity
     guid: b0ae715150e5be841addf73a4b03f0a6
-  - enabled: 0
-    path: Assets/XRFoundation/SampleScenes/Viewer/Scenes/Viewer2.unity
-    guid: d0691d2b447ccca47903ea72061dd72b
   m_configObjects: {}

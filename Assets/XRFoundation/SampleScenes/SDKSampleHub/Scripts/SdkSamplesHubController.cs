@@ -40,7 +40,6 @@ namespace Singray.Foundation.SampleScenes
             // before any sample module opens so it cannot bind to a temporary sensor
             // camera that will be destroyed during navigation.
             EnsureMediaRecorder();
-            EnsureStreamer();
             ShowCategory(0);
             SetSampleMode(false);
             SetStatus("Select a sample to begin");
@@ -79,7 +78,7 @@ namespace Singray.Foundation.SampleScenes
 
         public void LoadSample(string moduleId)
         {
-            if (transitionRoutine == null && !string.IsNullOrWhiteSpace(moduleId))
+            if (transitionRoutine == null && !string.IsNullOrWhiteSpace(moduleId) && moduleId != currentSampleId)
             {
                 transitionRoutine = StartCoroutine(SwitchSample(moduleId));
             }
@@ -87,7 +86,7 @@ namespace Singray.Foundation.SampleScenes
 
         public void ReturnHome()
         {
-            if (transitionRoutine == null)
+            if (transitionRoutine == null && activeSampleModule != null)
             {
                 transitionRoutine = StartCoroutine(SwitchSample(string.Empty));
             }
@@ -290,6 +289,7 @@ namespace Singray.Foundation.SampleScenes
             ConfigureQuickButton(content.Find("Home"), 0f);
             ConfigureQuickButton(content.Find("Hide"), 0.115f);
             ConfigureQuickButton(recordTransform, -0.115f, -0.06f);
+            streamTransform.gameObject.SetActive(false);
             ConfigureQuickButton(streamTransform, 0.115f, -0.06f);
             recordTransform.localScale = new Vector3(0.15f / 0.10f, 0.042f / 0.04f, 0.042f / 0.04f);
             streamTransform.localScale = recordTransform.localScale;
@@ -397,6 +397,8 @@ namespace Singray.Foundation.SampleScenes
 
         private IEnumerator SwitchSample(string nextModuleId)
         {
+            // Defer completion until StartCoroutine has assigned the transition handle.
+            yield return null;
             SetStatus("Preparing sample...");
             SetInteractable(false);
 

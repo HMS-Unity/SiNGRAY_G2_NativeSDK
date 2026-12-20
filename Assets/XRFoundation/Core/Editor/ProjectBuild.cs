@@ -51,7 +51,6 @@ namespace Singray.Foundation
             return names.ToArray();
         }
 
-
         //[MenuItem("Make Page/Test", false, 0)]
         //static void Test()
         //{
@@ -60,47 +59,23 @@ namespace Singray.Foundation
         //    Debug.LogError(aa / 10);
         //    Debug.LogError(aa);
         //}
-        [MenuItem("Singray/test", false, 0)]
-        static void Test()
+        [MenuItem("Singray/Toolkit/Build Scenes/Calibration", false, 0)]
+        static void BuildCalibration()
         {
-            long t = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
-            Debug.LogError(t);
+            BuildScenes(new[] { "Assets/XRFoundation/SampleScenes/Calibration/Scenes/Calibration.unity" }, "Calibration");
         }
 
-
-
-
-        [MenuItem("Singray/Toolkit/Build Scenes/Wifi", false, 0)]
-        static void Wifi()
+        [MenuItem("Singray/Toolkit/Build Scenes/QRCode", false, 0)]
+        static void BuildQRCode()
         {
-            BuildScenes(new[]
-            {
-                "Assets/XRFoundation/SampleScenes/Wifi/Scenes/Wifi.unity",
-            }, "Wifi");
+            BuildScenes(new[] { "Assets/XRFoundation/SampleScenes/QRCode/Scenes/QRCode.unity" }, "QRCode");
         }
 
-        [MenuItem("Singray/Toolkit/Build Scenes/AR301-3D", false, 0)]
-        static void AR3013D()
+        [MenuItem("Singray/Toolkit/Build Scenes/DeviceInfo", false, 0)]
+        static void BuildDeviceInfo()
         {
-            BuildScenes(new[]
-            {
-                "Assets/XRFoundation/SampleScenes/TofPointCloud/Scenes/AR301-3D.unity",
-            }, "AR301-3D");
+            BuildScenes(new[] { "Assets/XRFoundation/SampleScenes/DeviceInfo/Scenes/DeviceInfo.unity" }, "DeviceInfo");
         }
-
-        [MenuItem("Singray/Toolkit/Build Scenes/Bluetooth", false, 0)]
-        static void Bluetooth()
-        {
-            BuildScenes(new[]
-            {
-                "Assets/XRFoundation/SampleScenes/Bluetooth/Scenes/Bluetooth.unity",
-            }, "Bluetooth");
-        }
-
-
-        
-
-
 
         [MenuItem("Singray/Toolkit/Build Scenes/Viewer", false, 0)]
         static void XvViewer()
@@ -111,13 +86,6 @@ namespace Singray.Foundation
             }, "Viewer");
         }
 
-
-
-
-
-
-
-
         [MenuItem("Singray/Toolkit/Build Scenes/TagRecognizer", false, 0)]
         static void XvTagRecognizer()
         {
@@ -125,14 +93,6 @@ namespace Singray.Foundation
             {
                 "Assets/XRFoundation/SampleScenes/TagRecognizer/Scenes/TagRecognizer.unity",
             }, "TagRecognizer");
-        }
-        [MenuItem("Singray/Toolkit/Build Scenes/PlaneDetection", false, 0)]
-        static void XvPlaneDetection()
-        {
-            BuildScenes(new[]
-            {
-                "Assets/XRFoundation/SampleScenes/PlaneDetection/Scenes/PlaneDetection.unity",
-            }, "PlaneDetection");
         }
 
         [MenuItem("Singray/Toolkit/Build Scenes/SpatialMesh", false, 0)]
@@ -144,7 +104,6 @@ namespace Singray.Foundation
             }, "SpatialMesh");
         }
 
-
         [MenuItem("Singray/Toolkit/Build Scenes/SpatialMap", false, 0)]
         static void SpatialMap()
         {
@@ -154,14 +113,6 @@ namespace Singray.Foundation
             }, "SpatialMap");
         }
 
-        [MenuItem("Singray/Toolkit/Build Scenes/SpeechVoice", false, 0)]
-        static void SpeechVoice()
-        {
-            BuildScenes(new[]
-            {
-                "Assets/XRFoundation/SampleScenes/SpeechVoice/Scenes/SpeechVoice.unity",
-            }, "SpeechVoice");
-        }
         [MenuItem("Singray/Toolkit/Build Scenes/MRVideoCapture", false, 0)]
         static void MRVideoCapture()
         {
@@ -170,17 +121,6 @@ namespace Singray.Foundation
                 "Assets/XRFoundation/SampleScenes/MRVideoCapture/Scenes/MRVideoCapture.unity",
             }, "MRVideoCapture");
         }
-
-
-        [MenuItem("Singray/Toolkit/Build Scenes/RTSPStreamer", false, 0)]
-        static void RTSPStreamer()
-        {
-            BuildScenes(new[]
-            {
-                "Assets/XRFoundation/SampleScenes/RTSPStreamer/Scenes/RTSPStreamer.unity",
-            }, "RTSPStreamer");
-        }
-
 
         [MenuItem("Singray/Toolkit/Build Scenes/Rgbd", false, 0)]
         static void Rgbd()
@@ -216,78 +156,6 @@ namespace Singray.Foundation
                 "Assets/XRFoundation/SampleScenes/MRTK2/Scenes/MRTK2.unity",
             }, "MRTK2");
         }
-        [MenuItem("Singray/Toolkit/Build Scenes/EyeTrack", false, 0)]
-        static void EyeTrack()
-        {
-            BuildScenes(new[]
-            {
-                "Assets/XRFoundation/SampleScenes/EyeTracking/Scenes/EyeTracking.unity",
-            }, "EyeTrack");
-        }
-
-        [MenuItem("Singray/Toolkit/Build Scenes/EyeTrackNew", false, 0)]
-        static void EyeTrackNew()
-        {
-            BuildScenes(new[]
-            {
-                "Assets/XRFoundation/SampleScenes/EyeTrackingNew/Scenes/EyeTrackingNew.unity",
-            }, "EyeTrackNew");
-        }
-
-        //[MenuItem("Singray/Toolkit/Build Scenes/EyeCalibration", false, 0)]
-        //static void EyeCalibration()
-        //{
-        //    string[] scenes = { "Assets/XvXRFoundation/SampleScenes/EyeTracking/Scenes/EyeCalibration.unity" };
-        //    string identifierName = "com.xv.EyeCalibration";
-        //    string AppName = "EyeCalibration" +
-        //        "";
-
-        //    // init("Gesture");
-        //    PlayerSettings.productName = AppName;
-        //    PlayerSettings.applicationIdentifier = identifierName;
-
-        //    string path = Application.dataPath + "/apk/" + AppName + "_" + getDate() + ".apk";
-        //    path = path.Replace("Assets/", "");
-        //    Debug.LogError(path);
-        //   // PlayerSettings.Android.useCustomKeystore = false;
-        //    BuildPipeline.BuildPlayer(scenes, path, BuildTarget.Android, BuildOptions.None);
-        //}
-
-        //[MenuItem("Singray/Toolkit/Build Scenes/EyeCalibrationXV", false, 0)]
-        //static void EyeCalibrationXV()
-        //{
-        //    string[] scenes = { "Assets/XvXRFoundation/SampleScenes/EyeTrackingNew/Scenes/EyeTrackingNew.unity" };
-        //    string identifierName = "com.xv.EyeCalibrationXv";
-        //    string AppName = "EyeTracking";
-
-        //    // init("Gesture");
-        //    PlayerSettings.productName = AppName;
-        //    PlayerSettings.applicationIdentifier = identifierName;
-
-        //    string path = Application.dataPath + "/apk/" + AppName + "_" + getDate() + ".apk";
-        //    path = path.Replace("Assets/", "");
-        //    Debug.LogError(path);
-        //    // PlayerSettings.Android.useCustomKeystore = false;
-        //    BuildPipeline.BuildPlayer(scenes, path, BuildTarget.Android, BuildOptions.None);
-        //}
-
-        //[MenuItem("Singray/Toolkit/Build Scenes/EyeImage", false, 0)]
-        //static void EyeImage()
-        //{
-        //    string[] scenes = { "Assets/XvXRFoundation/SampleScenes/EyeTracking/Scenes/EyeImage.unity" };
-        //    string identifierName = "com.xv.EyeImage";
-        //    string AppName = "EyeImage";
-
-        //    // init("Gesture");
-        //    PlayerSettings.productName = AppName;
-        //    PlayerSettings.applicationIdentifier = identifierName;
-
-        //    string path = Application.dataPath + "/apk/" + AppName + "_" + getDate() + ".apk";
-        //    path = path.Replace("Assets/", "");
-        //    Debug.LogError(path);
-        //   // PlayerSettings.Android.useCustomKeystore = false;
-        //    BuildPipeline.BuildPlayer(scenes, path, BuildTarget.Android, BuildOptions.None);
-        //}
 
         [MenuItem("Singray/Toolkit/Build Scenes/Gaze", false, 0)]
         static void Gaze()
@@ -307,7 +175,6 @@ namespace Singray.Foundation
             }, "Keyboard");
         }
 
-
         [MenuItem("Singray/Toolkit/Build Scenes/StaticGesture", false, 0)]
         static void StaticGesture()
         {
@@ -316,11 +183,6 @@ namespace Singray.Foundation
                 "Assets/XRFoundation/SampleScenes/StaticGesture/Scenes/StaticGesture.unity",
             }, "StaticGesture");
         }
-
-
-
-
-
 
         [MenuItem("Singray/Toolkit/Build Scenes/TofPointCloud", false, 0)]
         static void TofPointCloud()
@@ -338,59 +200,6 @@ namespace Singray.Foundation
             {
                 "Assets/XRFoundation/SampleScenes/IRToWorld/Scenes/IRToWorld.unity",
             }, "IRToWorld");
-        }
-
-
-        //[MenuItem("Singray/Toolkit/Build Scenes/InfraredTracked", false, 0)]
-        //static void InfraredTracked()
-        //{
-        //    string[] scenes = { "Assets/XvXRFoundation/SampleScenes/IRToWorld/Scenes/InfraredTracked.unity" };
-        //    string identifierName = "com.xv.InfraredTracked";
-        //    string AppName = "InfraredTracked";
-
-        //    // init("Gesture");
-        //    PlayerSettings.productName = AppName;
-        //    PlayerSettings.applicationIdentifier = identifierName;
-
-        //    string path = Application.dataPath + "/apk/" + AppName + "_" + getDate() + ".apk";
-        //    path = path.Replace("Assets/", "");
-        //    Debug.LogError(path);
-        //    //PlayerSettings.Android.useCustomKeystore = false;
-        //    BuildPipeline.BuildPlayer(scenes, path, BuildTarget.Android, BuildOptions.None);
-        //}
-
-
-
-
-
-
-        [MenuItem("Singray/Toolkit/Build Scenes/BaseScene", false, 0)]
-        static void BaseScene()
-        {
-            BuildScenes(new[]
-            {
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/BaseScene.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/Viewer.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/MediaRecorder.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/MRTK2.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/MRVideoCapture.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/PlaneDetection.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/Rgbd.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/RTSPStreamer.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/SpatialMap.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/SpatialMesh.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/SpeechVoice.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/SystemSetting.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/TagRecognizer.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/EyeCalibration.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/EyeTracking.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/EyeImage.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/Keyboard.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/Gaze.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/StaticGesture.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/TofPointCloud.unity",
-                "Assets/XRFoundation/SampleScenes/SDKSamples/Scenes/IRToWorld.unity",
-            }, "BaseScene");
         }
 
         [MenuItem("Singray/Toolkit/Build Scenes/SDKSamples", false, 100)]
@@ -526,7 +335,6 @@ namespace Singray.Foundation
             var target = System.EnvironmentVariableTarget.Process;
             System.Environment.SetEnvironmentVariable(name, value, target);
         }
-
 
     }
 }

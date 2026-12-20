@@ -3618,7 +3618,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 3126786008848669196, guid: 4f44c0d070528944c9bff425c6932763, type: 3}
       propertyPath: m_Name
-      value: RTSP Streamer
+      value: Device Info & IMU
       objectReference: {fileID: 0}
     - target: {fileID: 3126786009469193090, guid: 4f44c0d070528944c9bff425c6932763, type: 3}
       propertyPath: m_Mesh
@@ -3626,7 +3626,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3126786009469193212, guid: 4f44c0d070528944c9bff425c6932763, type: 3}
       propertyPath: m_text
-      value: RTSP Streamer
+      value: Device Info & IMU
       objectReference: {fileID: 0}
     - target: {fileID: 3126786009469193212, guid: 4f44c0d070528944c9bff425c6932763, type: 3}
       propertyPath: m_textAlignment
@@ -3718,7 +3718,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5487525929659315375, guid: 4f44c0d070528944c9bff425c6932763, type: 3}
       propertyPath: OnClick.m_PersistentCalls.m_Calls.Array.data[1].m_Arguments.m_StringArgument
-      value: RTSPStreamer
+      value: DeviceInfo
       objectReference: {fileID: 0}
     - target: {fileID: 6055314345997109590, guid: 4f44c0d070528944c9bff425c6932763, type: 3}
       propertyPath: m_textAlignment
@@ -5497,7 +5497,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 3126786008848669196, guid: 4f44c0d070528944c9bff425c6932763, type: 3}
       propertyPath: m_Name
-      value: Plane Detection
+      value: QR Code
       objectReference: {fileID: 0}
     - target: {fileID: 3126786009469193090, guid: 4f44c0d070528944c9bff425c6932763, type: 3}
       propertyPath: m_Mesh
@@ -5505,7 +5505,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3126786009469193212, guid: 4f44c0d070528944c9bff425c6932763, type: 3}
       propertyPath: m_text
-      value: Plane Detection
+      value: QR Code
       objectReference: {fileID: 0}
     - target: {fileID: 3126786009469193212, guid: 4f44c0d070528944c9bff425c6932763, type: 3}
       propertyPath: m_textAlignment
@@ -5597,7 +5597,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5487525929659315375, guid: 4f44c0d070528944c9bff425c6932763, type: 3}
       propertyPath: OnClick.m_PersistentCalls.m_Calls.Array.data[1].m_Arguments.m_StringArgument
-      value: PlaneDetection
+      value: QRCode
       objectReference: {fileID: 0}
     - target: {fileID: 6055314345997109590, guid: 4f44c0d070528944c9bff425c6932763, type: 3}
       propertyPath: m_textAlignment
@@ -5678,7 +5678,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &1527071064
 Transform:
   m_ObjectHideFlags: 0
@@ -8244,7 +8244,7 @@ MonoBehaviour:
   - Rgbd
   - TofPointCloud
   - MRVideoCapture
-  - PlaneDetection
+  - QRCode
   - SpatialMap
   - SpatialMesh
   - TagRecognizer
@@ -8252,14 +8252,14 @@ MonoBehaviour:
   - StaticGesture
   - MRTK2
   - MediaRecorder
-  - RTSPStreamer
+  - DeviceInfo
   - SystemSetting
   sampleModulePrefabs:
   - {fileID: 3288653152720396467, guid: e1f03cb77906bb6458b54e6221bfa3aa, type: 3}
   - {fileID: 8669040571846141882, guid: d1088f17ca1bed049b892ebb727dfcd2, type: 3}
   - {fileID: 8972551603743121380, guid: e0b5921f7d2a27f4280c571e4c072236, type: 3}
   - {fileID: 8284514272830899005, guid: 6bcf4cda348ffce4984c32339e7bdfa8, type: 3}
-  - {fileID: 7306607823190598293, guid: b41ca26a9d46621428984575097ecf0c, type: 3}
+  - {fileID: 5899160723847206729, guid: 5a48b8f821ee5bf5b8f788f398efa488, type: 3}
   - {fileID: 254826717846379134, guid: d8b10efe3bebbb74499c869ece1dfd65, type: 3}
   - {fileID: 3497764659796323740, guid: 88b7b9b0a475d7b4bb4e593d81b5c4b5, type: 3}
   - {fileID: 5143929013829831518, guid: df718ebc6c49a8a4bb321feefedee495, type: 3}
@@ -8267,7 +8267,7 @@ MonoBehaviour:
   - {fileID: 3640572895717700286, guid: 49ed4f9aa2c1a7945b52ed04622ce3a2, type: 3}
   - {fileID: 5835269670208640802, guid: 3efafb6abb1fc7947b1aba3b7b1c785c, type: 3}
   - {fileID: 8390537710055670318, guid: 453ed42eaf0c9a64e9b82c4fe972b6e2, type: 3}
-  - {fileID: 5215245543453606140, guid: 9533216373759d24b9590477bffc638d, type: 3}
+  - {fileID: 5899160723847206729, guid: 84fb9b3708c25c538ba72cc94d6ecb12, type: 3}
   - {fileID: 2564624233572123903, guid: 4c9491d2b7933b34d9b33be30a4ba2f5, type: 3}
   currentSampleId: 
   mediaRecorderManager: {fileID: 0}
