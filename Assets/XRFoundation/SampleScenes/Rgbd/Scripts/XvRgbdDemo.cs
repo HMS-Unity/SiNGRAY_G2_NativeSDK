@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
 using Singray.Foundation;
+using TMPro;
 
 /// <summary>Compatibility base: existing XvRgbdDemo references also find the neutral RgbdDemo component.</summary>
 [AddComponentMenu("")]
@@ -19,6 +20,7 @@ public class XvRgbdDemo : MonoBehaviour
     private float lastFrameAt = -1;
     private Renderer[] pointRenderers;
     private bool[] originalVisibility;
+    private TMP_Text measurementText;
 
     public XvRgbdManager RgbdManager
     {
@@ -41,6 +43,7 @@ public class XvRgbdDemo : MonoBehaviour
     protected virtual void OnEnable()
     {
         if (rawImage == null) CreateLegacyPreview();
+        ShowMeasurement("Waiting for an RGBD point...");
         var canvas = rawImage.GetComponentInParent<Canvas>(true);
         if (canvas != null && canvas.worldCamera == null) canvas.worldCamera = Camera.main;
         frameWidth = frameHeight = 0; frameTimestamp = 0; lastFrameAt = -1;
@@ -73,9 +76,48 @@ public class XvRgbdDemo : MonoBehaviour
             if (rawImage != null) rawImage.texture = null;
             frameWidth = frameHeight = 0; frameTimestamp = 0; lastFrameAt = -1;
             SetPointVisible(false);
-            if (ownedPreview != null) { rawImage = null; Destroy(ownedPreview); }
+            if (measurementText != null) measurementText.transform.parent.gameObject.SetActive(false);
+            if (ownedPreview != null) { rawImage = null; measurementText = null; Destroy(ownedPreview); }
             ownedPreview = null;
         }
+    }
+    private void OnDestroy()
+    {
+        if (Application.isPlaying && measurementText != null) Destroy(measurementText.transform.parent.gameObject);
+    }
+
+    private void ShowMeasurement(string text)
+    {
+        if (rawImage == null) return;
+        if (measurementText == null)
+        {
+            var panel = new GameObject("RGBD Measurement", typeof(RectTransform), typeof(Image));
+            panel.layer = rawImage.gameObject.layer;
+            var panelRect = (RectTransform)panel.transform;
+            panelRect.SetParent(rawImage.rectTransform, false);
+            panelRect.anchorMin = new Vector2(0.03f, 0.025f);
+            panelRect.anchorMax = new Vector2(0.97f, 0.19f);
+            panelRect.offsetMin = panelRect.offsetMax = Vector2.zero;
+            var background = panel.GetComponent<Image>();
+            background.color = new Color(0f, 0f, 0f, 0.8f);
+            background.raycastTarget = false;
+
+            var label = new GameObject("Values", typeof(RectTransform), typeof(TextMeshProUGUI));
+            label.layer = panel.layer;
+            var labelRect = (RectTransform)label.transform;
+            labelRect.SetParent(panelRect, false);
+            labelRect.anchorMin = Vector2.zero;
+            labelRect.anchorMax = Vector2.one;
+            labelRect.offsetMin = labelRect.offsetMax = Vector2.zero;
+            measurementText = label.GetComponent<TextMeshProUGUI>();
+            measurementText.font = TMP_Settings.defaultFontAsset;
+            measurementText.alignment = TextAlignmentOptions.Center;
+            measurementText.fontSize = Mathf.Max(1f, rawImage.rectTransform.rect.height * 0.041f);
+            measurementText.raycastTarget = false;
+            measurementText.color = Color.white;
+        }
+        measurementText.transform.parent.gameObject.SetActive(true);
+        measurementText.text = text;
     }
     private void OnRgbFrame(cameraData data)
     {
@@ -97,6 +139,12 @@ public class XvRgbdDemo : MonoBehaviour
         UpdateSelectionMarker();
         if (Time.frameCount % 5 != 0) return;
         QuerySelection();
+    }
+    /// <summary>Select a point in the displayed RGB image; existing UV/material conversion is retained.</summary>
+    public void SelectImagePoint(Vector2 normalizedPoint)
+    {
+        rgbPixelPoint = new Vector2(Mathf.Clamp01(normalizedPoint.x) * 640f, Mathf.Clamp01(normalizedPoint.y) * 480f);
+        UpdateSelectionMarker();
     }
     private void UpdateSelectionMarker()
     {
@@ -156,12 +204,19 @@ public class XvRgbdDemo : MonoBehaviour
         if (!TryGetSelectedPixel(out Vector2 pixel) || !RgbdManager.GetRgbPixel3DPose(pixel, ref point))
         {
             SetPointVisible(false);
+            ShowMeasurement("No valid RGBD point");
             MyDebugTool.LogDiagnosticWarning("RGBD", "point-unavailable", "no fresh RGB or valid RGBD point; world marker hidden", 2f);
             return;
         }
         Transform target = worldMarker != null ? worldMarker : transform;
         target.position = point;
         SetPointVisible(true);
+        var viewCamera = Camera.main;
+        string distance = viewCamera != null
+            ? $"{Vector3.Distance(viewCamera.transform.position, point):F2} m"
+            : "unavailable";
+        ShowMeasurement($"Pixel ({pixel.x:F1}, {pixel.y:F1})   |   Headset distance {distance}\n" +
+            $"World (m)   X {point.x:F2}   Y {point.y:F2}   Z {point.z:F2}");
         MyDebugTool.LogDiagnostic("RGBD", "point", $"pixel={pixel} actual={frameWidth}x{frameHeight} timestamp={frameTimestamp:F6} world={point}", 2f);
     }
     private void CachePointRenderers()
