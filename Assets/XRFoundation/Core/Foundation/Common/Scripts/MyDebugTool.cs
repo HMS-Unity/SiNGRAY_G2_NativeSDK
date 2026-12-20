@@ -12,6 +12,8 @@ public sealed class MyDebugTool
     private static readonly object DiagnosticLock = new object();
     private static readonly Dictionary<string, long> DiagnosticNextLogTicks = new Dictionary<string, long>();
     
+    public enum Severity { Info, Warning, Error }
+    public static Severity MinimumSeverity { get; set; } = Severity.Info;
     public static bool logEnable = true;
     public static bool diagnosticsEnable = true;
 
@@ -41,6 +43,7 @@ public sealed class MyDebugTool
 
     public static void LogDiagnostic(string category, string key, object message, float minIntervalSeconds = 1f)
     {
+        if (MinimumSeverity > Severity.Info) return;
         if (ShouldWriteDiagnostic(category, key, minIntervalSeconds))
         {
             Debug.Log(TAG + DiagnosticTag + "[" + category + "] " + message);
@@ -49,6 +52,7 @@ public sealed class MyDebugTool
 
     public static void LogDiagnosticWarning(string category, string key, object message, float minIntervalSeconds = 1f)
     {
+        if (MinimumSeverity > Severity.Warning) return;
         if (ShouldWriteDiagnostic(category, key, minIntervalSeconds))
         {
             Debug.LogWarning(TAG + DiagnosticTag + "[" + category + "] " + message);
@@ -104,6 +108,7 @@ public sealed class MyDebugTool
 
     public static void Log(object message)
     {
+        if (MinimumSeverity > Severity.Info) return;
         XvXRLog.LogEnable = logEnable;
         if (!logEnable)
         {
@@ -120,6 +125,7 @@ public sealed class MyDebugTool
 
     public static void Log(object message, Object context)
     {
+        if (MinimumSeverity > Severity.Info) return;
 
         if (!logEnable)
         {
@@ -153,6 +159,7 @@ public sealed class MyDebugTool
 
     public static void LogWarning(object message)
     {
+        if (MinimumSeverity > Severity.Warning) return;
         if (!logEnable)
         {
             return;
@@ -162,6 +169,7 @@ public sealed class MyDebugTool
     }
     public static void LogWarning(object message, Object context)
     {
+        if (MinimumSeverity > Severity.Warning) return;
         if (!logEnable)
         {
             return;

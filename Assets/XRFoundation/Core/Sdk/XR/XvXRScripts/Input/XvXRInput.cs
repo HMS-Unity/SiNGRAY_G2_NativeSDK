@@ -11,6 +11,22 @@ namespace Singray
 
     public partial class XvXRInput : SingletonBehaviour<XvXRInput>
     {
+        [Serializable]
+        public sealed class LeftRaySettings
+        {
+            [Tooltip("Horizontal correction in headset space, in degrees.")]
+            public float inwardDegrees = 6f;
+            [Min(0)] public float maxIndexAssistDegrees = 2f;
+            [Range(0, 1)] public float webOffsetRatio = 0.32f;
+            [Min(0)] public float maxOffsetMm = 18f;
+            [Min(0)] public float smoothingMs = 55f;
+            [Tooltip("Freeze aim adjustments below this fingertip distance. Selection uses MRTK pinch thresholds.")]
+            [Min(0)] public float freezeDistanceMm = 50f;
+        }
+
+        [SerializeField] private LeftRaySettings leftHandRay = new LeftRaySettings();
+        public LeftRaySettings LeftHandRay => leftHandRay;
+
         public static XvXRSkeleton xvSkeleton = new XvXRSkeleton();
 
         public static HandsManager Hands = new HandsManager();

@@ -985,6 +985,9 @@ public class API : MonoBehaviour
     public static extern void xslam_display_set_brightnesslevel(int level); //level specifies the brightness level
 
 
+    [DllImport("xslam-unity-wrapper")]
+    public static extern bool xslam_set_hms_electrochromic_level(int level);
+
     /// <summary>
     /// Start SLAM
     /// </summary>

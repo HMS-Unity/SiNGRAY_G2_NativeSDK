@@ -191,14 +191,19 @@ namespace Singray.MixedReality.Toolkit.XvXR.Input
 
         // G2 left-hand trim in headset space. The MR view is off-axis, so this is a
         // starting calibration, not an angle measured directly from the recording.
-        private const float LeftInwardDegrees = 6f;
-        private const float MaxIndexAssistDegrees = 2f;
+        private XvXRInput.LeftRaySettings leftRay;
         private Vector3 leftWebOffset;
         private float leftIndexAssist;
         private bool leftAnchorReady;
 
         private void AdjustLeftPointer(ref MixedRealityPose pointer, MixedRealityPose palm, Transform head)
         {
+            if (leftRay == null)
+            {
+                var input = UnityEngine.Object.FindFirstObjectByType<XvXRInput>();
+                leftRay = input != null ? input.LeftHandRay : new XvXRInput.LeftRaySettings();
+            }
+            float freezeDistance = leftRay.freezeDistanceMm * 0.001f;
             Vector3 knuckle = pointer.Position;
             Vector3 fromPalm = knuckle - palm.Position;
             float reach = fromPalm.sqrMagnitude;
@@ -214,7 +219,7 @@ namespace Singray.MixedReality.Toolkit.XvXR.Input
                 // with the hand, without chasing the curling index finger or thumb.
                 bool closing = TryGetJoint(TrackedHandJoint.ThumbTip, out var thumbTip)
                     && TryGetJoint(TrackedHandJoint.IndexTip, out var indexTip)
-                    && (thumbTip.Position - indexTip.Position).sqrMagnitude < .05f * .05f;
+                    && (thumbTip.Position - indexTip.Position).sqrMagnitude < freezeDistance * freezeDistance;
                 if (!closing && TryGetJoint(TrackedHandJoint.ThumbProximalJoint, out var thumb)
                     && TryGetJoint(TrackedHandJoint.IndexMiddleJoint, out var index))
                 {
@@ -224,10 +229,12 @@ namespace Singray.MixedReality.Toolkit.XvXR.Input
                         && finger.sqrMagnitude > .012f * .012f && finger.sqrMagnitude < .08f * .08f)
                     {
                         // Anchor near the web, using the proximal joints rather than the tips.
-                        Vector3 offset = Quaternion.Inverse(palm.Rotation) * Vector3.ClampMagnitude(web * .32f, .018f);
+                        Vector3 offset = Quaternion.Inverse(palm.Rotation) * Vector3.ClampMagnitude(web * leftRay.webOffsetRatio, leftRay.maxOffsetMm * 0.001f);
                         float lateral = Vector3.Dot(finger.normalized - pointer.Forward, head.right);
-                        float assist = Mathf.Clamp(lateral * 6f, -MaxIndexAssistDegrees, MaxIndexAssistDegrees);
-                        float blend = leftAnchorReady ? 1f - Mathf.Exp(-Time.unscaledDeltaTime / .055f) : 1f;
+                        float assist = Mathf.Clamp(lateral * 6f, -leftRay.maxIndexAssistDegrees, leftRay.maxIndexAssistDegrees);
+                        float blend = leftAnchorReady && leftRay.smoothingMs > 0f
+                            ? 1f - Mathf.Exp(-Time.unscaledDeltaTime * 1000f / leftRay.smoothingMs)
+                            : 1f;
                         leftWebOffset = Vector3.Lerp(leftWebOffset, offset, blend);
                         leftIndexAssist = Mathf.Lerp(leftIndexAssist, assist, blend);
                         leftAnchorReady = true;
@@ -237,7 +244,7 @@ namespace Singray.MixedReality.Toolkit.XvXR.Input
                     pointer.Position += palm.Rotation * leftWebOffset;
             }
 
-            float yaw = LeftInwardDegrees + (leftAnchorReady ? leftIndexAssist : 0f);
+            float yaw = leftRay.inwardDegrees + (leftAnchorReady ? leftIndexAssist : 0f);
             pointer.Rotation = Quaternion.AngleAxis(yaw, head.up) * pointer.Rotation;
         }
 

@@ -1,3 +1,4 @@
+using System;
 using AOT;
 using UnityEngine;
 using Singray.Engine;
@@ -12,6 +13,52 @@ namespace Singray.Foundation
     public sealed class XvSystemSettingManager : MonoBehaviour
     {
         private XvSystemSettingManager() { }
+
+        private int electrochromicLevel = 1;
+        /// <summary>Whether this manager has received native acceptance for its cached shading level; not optical readback.</summary>
+        public bool HasAppliedElectrochromicLevel { get; private set; }
+        /// <summary>Cached shading level (initially 1); no hardware getter or automatic startup write.</summary>
+        public int GetElectrochromicLevel() => electrochromicLevel;
+
+        /// <summary>Set absolute shading 0..7. False leaves the cache unchanged. True is native acceptance, not optical readback.</summary>
+        public bool SetElectrochromicLevel(int value)
+        {
+            int target = Mathf.Clamp(value, 0, 7);
+            bool accepted = NativeWriteElectrochromic(target);
+            Debug.Log($"[SYSTEM-SETTING] electrochromic requested={target} nativeAccepted={accepted} cached={electrochromicLevel}");
+            if (!accepted) return false;
+            electrochromicLevel = target;
+            HasAppliedElectrochromicLevel = true;
+            return true;
+        }
+
+        /// <summary>Adjust cached shading by a relative delta, clamped to 0..7; return the cache, not hardware readback.</summary>
+        public int AdjustElectrochromicLevel(int delta)
+        {
+            if (delta == 0) return electrochromicLevel;
+            int target = (int)Math.Max(0L, Math.Min(7L, (long)electrochromicLevel + delta));
+            if (target != electrochromicLevel) SetElectrochromicLevel(target);
+            return electrochromicLevel;
+        }
+
+        private static bool NativeWriteElectrochromic(int value)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try { return API.xslam_ready() && API.xslam_set_hms_electrochromic_level(value); }
+            catch (EntryPointNotFoundException error)
+            {
+                Debug.LogWarning("[SYSTEM-SETTING] Electrochromic native entry is unavailable: " + error.Message);
+                return false;
+            }
+            catch (DllNotFoundException error)
+            {
+                Debug.LogWarning("[SYSTEM-SETTING] Electrochromic native library is unavailable: " + error.Message);
+                return false;
+            }
+#else
+            return false;
+#endif
+        }
 
         private int level = 6;
         private System.IDisposable deviceEventSubscription;

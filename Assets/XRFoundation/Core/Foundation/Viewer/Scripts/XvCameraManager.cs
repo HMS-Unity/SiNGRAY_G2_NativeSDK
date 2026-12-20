@@ -164,6 +164,8 @@ namespace Singray.Foundation
         public static UnityEvent<cameraData> onTofIRCameraStreamFrameArrived = new UnityEvent<cameraData>();
         public static UnityEvent<cameraData> onWebCameraStreamFrameArrived = new UnityEvent<cameraData>();
 
+        // Releasing an idle sample manager must not stop streams opened by another module.
+        private readonly HashSet<XvCameraStreamType> requestedStreams = new HashSet<XvCameraStreamType>();
         private readonly HashSet<XvCameraStreamType> pendingCaptures = new HashSet<XvCameraStreamType>();
         private float rgbCaptureRequestedAt = -1f;
         private float tofDepthCaptureRequestedAt = -1f;
@@ -189,7 +191,11 @@ namespace Singray.Foundation
         public void StartCapture(XvCameraStreamType cameraType)
         {
             bool added = XvCaptureLease.Managed(cameraType) && XvCaptureLease.Register(cameraType, this);
-            try { StartCaptureCore(cameraType); }
+            try
+            {
+                StartCaptureCore(cameraType);
+                requestedStreams.Add(cameraType);
+            }
             catch { if (added) XvCaptureLease.Release(cameraType, this); throw; }
         }
 
@@ -277,6 +283,7 @@ namespace Singray.Foundation
         /// <param name="cameraType"></param>
         public void StopCapture(XvCameraStreamType cameraType)
         {
+            requestedStreams.Remove(cameraType);
             pendingCaptures.Remove(cameraType);
             MyDebugTool.LogDiagnostic("SENSOR", "capture-stop-" + cameraType, $"capture={cameraType} stop requested", 0f);
             if (XvCaptureLease.Managed(cameraType) && !XvCaptureLease.Release(cameraType, this))
@@ -402,13 +409,8 @@ namespace Singray.Foundation
             onTofDepthCameraStreamFrameArrived.RemoveListener(OnDiagnosticTofDepthFrame);
             onTofIRCameraStreamFrameArrived.RemoveListener(OnDiagnosticTofIrFrame);
 
-            StopCapture(XvCameraStreamType.WebCameraStream);
-            StopCapture(XvCameraStreamType.ARCameraStream);
-            StopCapture(XvCameraStreamType.TofDepthCameraStream);
-            StopCapture(XvCameraStreamType.TofIRCameraStream);
-            StopCapture(XvCameraStreamType.LeftStereoCameraStream);
-            StopCapture(XvCameraStreamType.RightStereoCameraStream);
-
+            foreach (var stream in new List<XvCameraStreamType>(requestedStreams))
+                StopCapture(stream);
         }
 
         private void MarkCaptureRequested(XvCameraStreamType cameraType)
