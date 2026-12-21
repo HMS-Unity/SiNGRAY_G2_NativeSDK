@@ -85,6 +85,46 @@ namespace Singray.Foundation
             { operationWarned=true;Debug.LogWarning("[MAP-LIFE] "+OperationStatus+" Request gate is retained; do not overlap native operations."); }
         }
 
+        private static Action<bool> setPosePaused = SetRendererPosePaused;
+
+        private static void SetRendererPosePaused(bool paused)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            using (var renderer = new AndroidJavaClass("top.xv.xrlib.DistortionRendererNative"))
+                renderer.CallStatic(paused ? "nativeStopGetPoseThread" : "nativeStartGetPoseThread");
+#endif
+        }
+
+        // Both the XR render loop and Unity pose queries share the renderer pose lock.
+        // Keep the pause independent of scene lifetime and restore it on Unity's context.
+        private static async Task<bool> ResetWithPosePaused()
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var reset = resetNative;
+            setPosePaused(true);
+            try
+            {
+                Debug.Log("[MAP-LIFE] phase=pose-paused");
+                return await Task.Run(() =>
+                {
+                    // Stop changes a flag, not a join. Give in-flight pose reads a few
+                    // display intervals to finish without waiting on the Unity thread.
+                    System.Threading.Thread.Sleep(60);
+                    Debug.Log("[MAP-LIFE] phase=reset-native-enter thread=" +
+                        System.Threading.Thread.CurrentThread.ManagedThreadId);
+                    bool result = reset();
+                    Debug.Log("[MAP-LIFE] phase=reset-native-exit result=" + result +
+                        " elapsedMs=" + timer.ElapsedMilliseconds);
+                    return result;
+                });
+            }
+            finally
+            {
+                setPosePaused(false);
+                Debug.Log("[MAP-LIFE] phase=pose-resumed elapsedMs=" + timer.ElapsedMilliseconds);
+            }
+        }
+
         private void BeginReset(Action continuation)
         {
             if(activeOperation!=MapOperation.None && !(activeOperation==MapOperation.Loading && operationOwner==this && continuation!=null))
@@ -102,8 +142,7 @@ namespace Singray.Foundation
             afterReset = continuation;
             ResetStatus = "Creating map: resetting tracking...";
             Debug.Log("[MAP-LIFE] phase=reset-begin poseBefore=" + poseBeforeReset);
-            // The supplier reset stops gesture/tracking internally. Never block Unity's render/input thread on it.
-            resetTask = nativeResetTask = Task.Run(resetNative);
+            resetTask = nativeResetTask = ResetWithPosePaused();
         }
 
         private void PollReset()
@@ -141,7 +180,8 @@ namespace Singray.Foundation
             {
                 resetTimedOut = true;
                 ResetStatus = "Tracking recovery timed out. Waiting for pending operation...";
-                Debug.LogError("[MAP-LIFE] phase=reset-timeout nativeCompleted=" + resetTask.IsCompleted);
+                Debug.LogError("[MAP-LIFE] phase=reset-timeout workerCompleted=" + resetTask.IsCompleted +
+                    " elapsedMs=" + ((Time.realtimeSinceStartup - resetStartedAt) * 1000).ToString("F0"));
             }
         }
 

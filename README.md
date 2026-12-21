@@ -4,6 +4,10 @@ Native SDK and Unity integration for SiNGRAY G2 AR devices, including Android na
 
 ## Update log
 
+### 2026-12-21 | Spatial Map
+
+- Reduced the risk of freezing during SLAM reset and corrected a false error in Save Map. See [Release Notes](RELEASE_NOTES.md#4203---december-21-2026).
+
 ### 2026-12-20 | G2 sample catalog and input settings
 
 - Open [SDKSamples](Assets/XRFoundation/SampleScenes/SDKSampleHub/Scenes/SDKSamples.unity) for the 14-module Hub. **Spatial Understanding > QR Code** displays decoded text. **Media & System > Device Info & IMU** shows the device model, SDK version, runtime mode and motion data.

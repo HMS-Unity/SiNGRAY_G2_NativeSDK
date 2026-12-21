@@ -259,7 +259,7 @@ namespace Singray.Foundation.SampleScenes
             if(string.IsNullOrEmpty(map_Path)||!File.Exists(map_Path)||new FileInfo(map_Path).Length==0)
             {Log("Save callback received, but map file is missing or empty. status="+status_of_saved_map+" quality="+map_quality);return;}
             Log("Map file ready. Native status="+status_of_saved_map+" quality="+map_quality);
-            SaveGameobject();
+            if (!SaveGameobject()) return;
 
             RefrashUI();
           
@@ -283,7 +283,7 @@ namespace Singray.Foundation.SampleScenes
 
 
         }
-        private void SaveGameobject()
+        private bool SaveGameobject()
         {
 
 
@@ -322,27 +322,20 @@ namespace Singray.Foundation.SampleScenes
 
                 mapContentInfos = new List<MapContentInfo>();
             }
-            mapContentInfos.Add(mapContentInfo);
-
-
-
+            var updated = new List<MapContentInfo>(mapContentInfos) { mapContentInfo };
             try
             {
-                string data = JsonConvert.SerializeObject(mapContentInfos);
-
-                MyDebugTool.Log("  data==" + data);
-                WriteText(Application.persistentDataPath, "CslamMap.txt", data);
+                WriteText(Application.persistentDataPath, "CslamMap.txt", JsonConvert.SerializeObject(updated));
+                mapContentInfos = updated;
+                return true;
             }
             catch (Exception ex)
             {
-                MyDebugTool.LogError("Save Gameobject Exception" + ex.Message);
-
+                Log("Map file saved, but the map list could not be updated.");
+                MyDebugTool.LogError("Failed to save the map list. " + ex.Message);
+                return false;
             }
-
-
-
         }
-
 
         private void LoadGameobject()
         {
@@ -401,20 +394,7 @@ namespace Singray.Foundation.SampleScenes
 
         public void WriteText(string file_path, string file_name, string str_info)
         {
-            MyDebugTool.LogError(file_path + "//" + file_name);
-            StreamWriter sw;
-            FileInfo file_info = new FileInfo(file_path + "//" + file_name);
-            if (!file_info.Exists)
-            {
-                sw = file_info.CreateText();
-            }
-            else
-            {
-                sw = file_info.CreateText();
-            }
-            sw.Write(str_info);
-            sw.Close();
-            sw.Dispose();
+            File.WriteAllText(Path.Combine(file_path, file_name), str_info);
         }
 
         private string GetText(string file_path, string file_name)

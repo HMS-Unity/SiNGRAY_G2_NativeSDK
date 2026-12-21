@@ -2,6 +2,13 @@
 
 Development updates for the `dev/4.2` branch, starting October 6, 2026. Dates use Asia/Shanghai time. The version format is `4.2.0.x`, where the final component increments for each documented development update. These entries describe source snapshots, not certified device releases or published APKs. The October 6 baseline is assigned `4.2.0.1` retrospectively; its original files used earlier version labels.
 
+## 4.2.0.3 - December 21, 2026
+
+### Spatial Map
+
+- **Create Map and Load Map** temporarily pause pose reads during SLAM reset to reduce the risk of freezing.
+- **Save Map** no longer logs the map list path as an error. The sample now reports when the map file is saved but the map list cannot be updated.
+
 ## 4.2.0.2 - October 7, 2026
 
 ### Environment and versioning
