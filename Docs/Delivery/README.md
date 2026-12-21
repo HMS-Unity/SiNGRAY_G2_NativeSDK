@@ -28,7 +28,7 @@ Deliver runtime code, required native/managed dependencies, Resources assets, co
 
 Wi-Fi and Bluetooth modules and their associated new work remain local-only. Internal diagnostics, device logs, caches, APKs, signing keys and machine-specific settings are outside customer source delivery. Shared files containing both required SDK integration and excluded feature entries require a scoped publication review; removing a folder alone does not satisfy that review.
 
-IPD, RTSP playback and sample structural consolidation remain deferred. SpeechVoice example menu/build entries remain disabled; its required startup dependencies and compatibility APIs remain. PlaneDetection has no new acceptance in this pass. Do not infer a production support commitment from a legacy scene's presence.
+IPD, RTSP playback and sample structural consolidation remain deferred. See [Release Notes](../../RELEASE_NOTES.md) for removed features.
 
 ## Current result
 

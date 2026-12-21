@@ -206,33 +206,6 @@ namespace Singray.Foundation
         }
 
 
-        [MenuItem("GameObject/Singray XR/XvFoundation/XvPlaneManager", false, 7)]
-
-        static void CreateXvPlaneManager()
-        {
-            XvPlaneManager xvPlaneManager = FindObjectOfType<XvPlaneManager>();
-
-            if (xvPlaneManager == null)
-            {
-
-                GameObject newObj = Instantiate(Resources.Load<GameObject>("XvPlaneManager"));
-
-                newObj.name = "XvPlaneManager";
-                xvPlaneManager = newObj.GetComponent<XvPlaneManager>();
-
-                Undo.RegisterCreatedObjectUndo(newObj, newObj.name);
-
-            }
-            else
-            {
-                Debug.LogWarning("XvPlaneManager already exists in the scene");
-            }
-
-            Selection.activeObject = xvPlaneManager.gameObject;
-
-        }
-
-
         [MenuItem("GameObject/Singray XR/XvFoundation/XvSpatialMapManager", false, 8)]
 
         static void CreateXvSpatialMapManager()
@@ -276,60 +249,10 @@ namespace Singray.Foundation
             }
             else
             {
-                Debug.LogWarning("XvPlaneManager already exists in the scene");
+                Debug.LogWarning("XvSpatialMeshManager already exists in the scene");
             }
 
             Selection.activeObject = xvSpatialMeshManager.gameObject;
-
-        }
-
-
-        [MenuItem("GameObject/Singray XR/XvFoundation/XvSpeechVoiceManager", false, 10)]
-
-        static void CreateXvSpeechVoiceManager()
-        {
-            XvSpeechVoiceManager xvSpeechVoiceManager = FindObjectOfType<XvSpeechVoiceManager>();
-
-
-
-            if (xvSpeechVoiceManager == null)
-            {
-                xvSpeechVoiceManager = new GameObject("XvSpeechVoiceManager").AddComponent<XvSpeechVoiceManager>();
-
-                Undo.RegisterCreatedObjectUndo(xvSpeechVoiceManager.gameObject, xvSpeechVoiceManager.gameObject.name);
-
-            }
-            else
-            {
-                Debug.LogWarning("XvRTSPStreamerManager already exists in the scene");
-            }
-
-            Selection.activeObject = xvSpeechVoiceManager.gameObject;
-
-        }
-
-
-        [MenuItem("GameObject/Singray XR/XvFoundation/XvEyeTrackingManager", false, 11)]
-
-        static void CreateXvEyeTrackingManager()
-        {
-            XvEyeTrackingManager xvEyeTrackingManager = FindObjectOfType<XvEyeTrackingManager>();
-
-
-
-            if (xvEyeTrackingManager == null)
-            {
-                xvEyeTrackingManager = new GameObject("XvEyeTrackingManager").AddComponent<XvEyeTrackingManager>();
-
-                Undo.RegisterCreatedObjectUndo(xvEyeTrackingManager.gameObject, xvEyeTrackingManager.gameObject.name);
-
-            }
-            else
-            {
-                Debug.LogWarning("XvEyeTrackingManager already exists in the scene");
-            }
-
-            Selection.activeObject = xvEyeTrackingManager.gameObject;
 
         }
 

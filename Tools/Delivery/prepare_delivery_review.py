@@ -64,8 +64,6 @@ def group(name):
     if name.startswith('Assets/Plugins/Android/') or name.endswith('/AndroidConnection.cs'):
         return 'REVIEW_HOLD', 'Shared Android integration; retain required chain and review excluded feature changes'
     if name.startswith('Assets/XRFoundation/SampleScenes/'):
-        if '/SpeechVoice/' in name or '/PlaneDetection/' in name:
-            return 'COMPATIBILITY_SAMPLE', 'Retain references only; not an accepted primary entry in this pass'
         return 'OPTIONAL_SAMPLE', 'Integration example; keep scene/prefab dependency closure'
     if name.startswith('Packages/MixedReality/'):
         return 'PACKAGE_DEPENDENCY', 'Local MRTK 2.8.3 package archive'

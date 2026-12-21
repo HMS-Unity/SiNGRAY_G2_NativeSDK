@@ -45,7 +45,7 @@ it is not a natural-language grammar checker or an ASCII-only requirement.
 - Normalize the keyboard diagnostic that was stored with a legacy GB18030 colon;
   the resulting source is ASCII. No API or keyboard dictionary behavior changes.
 - Keep all serialized transforms, anchors, component references, asset GUIDs,
-  Resources paths, font atlases, dictionaries and speech command bindings.
+  Resources paths, font atlases, and dictionaries.
 - Add the repository-wide English policy and reproducible checker so future
   comments, UI strings and documents receive the same check.
 
@@ -72,19 +72,11 @@ exempt; a new Chinese UI label elsewhere in the same asset still fails.
 | `Assets/XRFoundation/ThirdParty/TextMesh Pro/Resources/LineBreaking Following Characters.txt` | Third-party Unicode line-breaking rules |
 | `Assets/XRFoundation/Core/Font/fontMedical.asset` | Only the font-creation `characterSequence` field |
 | `Assets/XRFoundation/Core/Foundation/MediaRecorder/NatCorder/Font/lt SDF.asset` | Only the font-creation `characterSequence` field |
-| `Assets/XRFoundation/SampleScenes/SpeechVoice/Prefabs/XvSpeechVoiceManager.prefab` | Only existing `aitalkWords` vocabulary fields for the Mandarin model |
-| `Assets/XRFoundation/SampleScenes/SpeechVoice/Scenes/SpeechVoice.unity` | Only existing speech-vocabulary overrides; existing callbacks unchanged |
 | `Tools/Delivery/validate_delivery_review.py` | Only the ASCII Unicode-range assertion used to reject non-English documentation |
-
-The SpeechVoice example stays in its existing disabled menu/build state. Its
-English UI explains the existing model; translating the vocabulary would not
-supply an English speech engine. No speech sample restoration or native model
-change is performed.
 
 ## Verification and limits
 
-The repository-wide gate passes for 1,704 tracked paths and 1,629 text/PDF files,
-with ten explicitly approved functional/technical data entries. Nine controlled
+The repository-wide gate checks tracked text and PDFs with eight approved functional or technical data entries. Nine controlled
 language-gate checks pass, including literal/escaped/HTML/legacy-encoding cases,
 a technical icon control, hash mismatch rejection, and a UI label outside an
 approved font-data region. LF-only checkout compatibility is also checked. Additional animation, SVG and

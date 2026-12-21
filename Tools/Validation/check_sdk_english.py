@@ -64,7 +64,6 @@ def exempt_lines(entry, lines):
         return set(range(len(lines)))
     selected = set()
     inside = False
-    speech_field = False
     for i, line in enumerate(lines):
         if kind == 'font-creation-sequence':
             if re.match(r'^    characterSequence:', line):
@@ -73,14 +72,6 @@ def exempt_lines(entry, lines):
                 inside = False
             if inside:
                 selected.add(i)
-        elif kind == 'speech-word-fields' and re.match(r'^\s+word:', line):
-            selected.add(i)
-        elif kind == 'speech-word-overrides':
-            if 'propertyPath:' in line:
-                speech_field = bool(re.search(r'aitalkWords\.Array\.data\[\d+\]\.word\s*$', line))
-            elif speech_field and re.match(r'^\s+value:', line):
-                selected.add(i)
-                speech_field = False
         elif kind == 'unicode-range-pattern':
             # This bounds expression is validation code, not displayed text.
             if 'assert not re.search(' in line and 'text), path' in line:

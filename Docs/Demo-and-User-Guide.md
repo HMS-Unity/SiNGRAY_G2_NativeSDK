@@ -81,7 +81,7 @@ The hub provides the following modules:
 | Interaction | Keyboard, Static Gesture, MRTK2 | Verify text entry, gestures, hand rays, and UI selection on hardware |
 | Media & System | Media Recorder, Device Info & IMU, System Settings | Verify recordings, motion samples and device settings |
 
-Additional feature scenes exist under the sample folders, including Bluetooth, Wi-Fi, and speech examples. Their presence does not guarantee support on every G2 hardware or firmware configuration.
+Additional feature scenes exist under the sample folders, including Bluetooth and Wi-Fi examples. Their presence does not guarantee support on every G2 hardware or firmware configuration.
 
 The Editor command **Singray > XR > SDK Samples > Rebuild Hub Scene** regenerates the hub and related assets. Use it when intentionally rebuilding the hub; save scene changes first. It is not required for a normal build of the checked-in hub.
 

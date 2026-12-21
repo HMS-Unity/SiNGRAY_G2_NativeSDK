@@ -45,18 +45,6 @@
       "reason": "TextMeshPro generator glyph sequence, preserved with its font data."
     },
     {
-      "path": "Assets/XRFoundation/SampleScenes/SpeechVoice/Prefabs/XvSpeechVoiceManager.prefab",
-      "kind": "speech-word-fields",
-      "sha256": "1e5b9cf55114a3a0ef47ebc43d60e113bc9c91768ff95b40f146bdeffc8718c8",
-      "reason": "Command vocabulary for the existing Mandarin speech model; English UI hints remain separate."
-    },
-    {
-      "path": "Assets/XRFoundation/SampleScenes/SpeechVoice/Scenes/SpeechVoice.unity",
-      "kind": "speech-word-overrides",
-      "sha256": "d7f1b5960470e509cbf007c607c0020b425da89d649e4d1e1780c25a061a0c06",
-      "reason": "Existing Mandarin command bindings; disabled sample menu/build status is preserved."
-    },
-    {
       "path": "Tools/Delivery/validate_delivery_review.py",
       "kind": "unicode-range-pattern",
       "sha256": "9c8c3c492485552348ee573f761d36a6dc28e6c16ff3b97e786048a2246f9eb2",

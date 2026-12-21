@@ -165,13 +165,6 @@ public class API : MonoBehaviour
         public pdm intrinsic720; //!< 1280x720
         public pdm intrinsic480; //!< 640x480
     };
-    public class plane
-    {
-        public List<Vector3D> points;
-        public Vector3D normal;
-        public double d;
-        public string id;
-    };
     public struct imu_bias
     {
         [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)]
@@ -738,17 +731,8 @@ public class API : MonoBehaviour
     public static extern int xslam_transfer_speaker_buffer(IntPtr ptr, int len);
 
     [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_start_detect_plane_from_tof();
-
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_start_detect_plane_from_tof_nosurface();
-
-    [DllImport("xslam-unity-wrapper")]
     public static extern void xslam_tof_set_framerate(float framerate);
 
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_get_plane_from_tof(IntPtr data, ref int len);
-    
     // ** hand **
 
     [DllImport("xslam-unity-wrapper")]
@@ -766,8 +750,6 @@ public class API : MonoBehaviour
 
     [DllImport("xslam-unity-wrapper")]
     public static extern int xslam_start_dynamic_gesture();
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_stop_detect_plane_from_tof();
     [DllImport("xslam-unity-wrapper")]
 
     public static extern bool xslam_stop_dynamic_gesture(int source);
@@ -1148,30 +1130,11 @@ public class API : MonoBehaviour
 
 
     /// <summary>
-    /// Start the eye-tracking stream and register gazeCallback
-    /// </summary>
-    /// <returns>Callback ID on success; -1 on failure</returns>
-    [DllImport("xv-wrapper")]
-    public static extern int start_et_gaze_callback();
-
-    /// <summary>
     /// Read stereo fisheye camera calibration parameters
     /// </summary>
     /// <returns>True if calibration parameters are read successfully; otherwise false</returns>
     [DllImport("xv-wrapper")]
     public static extern bool xvReadStereoFisheyesCalibration();
-
-    //Recognize local audio
-    [DllImport("xv-wrapper")]
-    public static extern void xv_recognize_from_local(string name);
-    /// <summary>
-    /// Switch the speech recognition input source
-    /// </summary>
-    /// <param name="source">1 = live microphone input, 2 = local PCM file</param>
-    [DllImport("xv-wrapper")]
-    public static extern void xv_audio_recognize_switch_source(int source);
-
-
 
     /// <summary>
     /// Get the infrared tracking sphere pose

@@ -21,7 +21,7 @@ Implemented sample work
 Standalone scenes, legacy menu scenes and Hub modules retain their own layouts and existing services; newly embedded service duplicates are disabled where the host supplies them.
 The Hub generator reuses configured modules for RGBD, MRVideoCapture, SpatialMap, SpatialMesh, TagRecognizer and StaticGesture. It was not run to reconstruct the Hub.
 STM/Joystick removal and OCR sample cleanup were previously requested. Eye-tracking deletions already staged in the source checkout are excluded from this publication; preserve the remote eye-tracking implementation and required API/Editor entries.
-PlaneDetection was skipped at the user's request; its SDK capability was not deleted. Keyboard, MRTK2, ordinary MediaRecorder, RTSP and SystemSetting have not received equivalent complete sample consolidation in this round.
+Plane detection, eye tracking and speech recognition were removed in 4.2.0.4. Keyboard, MRTK2, ordinary MediaRecorder, RTSP and SystemSetting have not received equivalent complete sample consolidation in this round.
 
 Recorded validation (historical executions, not rerun merely for this document)
 Module             Layout/reference assertions   Managed runtime assertions

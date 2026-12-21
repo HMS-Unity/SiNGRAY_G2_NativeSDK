@@ -2,6 +2,15 @@
 
 Development updates for the `dev/4.2` branch, starting October 6, 2026. Dates use Asia/Shanghai time. The version format is `4.2.0.x`, where the final component increments for each documented development update. These entries describe source snapshots, not certified device releases or published APKs. The October 6 baseline is assigned `4.2.0.1` retrospectively; its original files used earlier version labels.
 
+## 4.2.0.4 - December 21, 2026
+
+### Breaking changes
+
+- Removed plane detection, eye tracking, speech recognition and wake words from the Unity SDK, including their samples, Editor menus and the speech AAR. Head gaze, hand tracking and audio recording remain available.
+- Removed legacy scripts `LoadHandAR`, `Fire`, `Sound`, `RayCastTest` and `XSlamCameraController`. Use `XvSpatialMapManager.StartSlamMap()` for SLAM reset.
+
+Before upgrading, remove references to the retired components and [API calls](Docs/API-Reference.md#removed-in-4204) from your scenes, prefabs and scripts. Remove obsolete SDK files when upgrading in place.
+
 ## 4.2.0.3 - December 21, 2026
 
 ### Spatial Map

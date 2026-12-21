@@ -24,7 +24,7 @@ Source locations:
 - [Simulation backend](../Assets/XRFoundation/Core/SingrayG2/Runtime/SingrayG2SimulationBackend.cs)
 - [Native binding declarations](../Assets/XRFoundation/Core/Sdk/Xslam/Scripts/API.cs)
 
-Existing public class and method names retain the `Xv` prefix where present in source. Use the exact identifiers shown here, including the existing spelling of `StartPlaneDetction`.
+Existing public class and method names retain the `Xv` prefix where present in source. Use the exact identifiers shown here.
 
 ## 2. Manager access and lifecycle
 
@@ -274,7 +274,6 @@ RGBD managers share one native pixel-pose session and acquire internal RGB/depth
 
 | Manager | Main interface | Result handling |
 | --- | --- | --- |
-| `XvPlaneManager` | `StartPlaneDetction()`, `StopPlaneDetection()` | Instance `planesChanged` event with `plane[]` |
 | `XvSpatialMeshManager` | `StartMeshDetection()`, `StopMeshDetection()` | Static `meshChanged` event with `NowXslamSurface` |
 | `XvSpatialMapManager` | `StartSlamMap()`, `SaveSlamMap()`, `LoadSlamMap(string mapPath)`, `GetFeaturePoint()` | Save returns a path; static save/load/matching events report progress or completion |
 | `XvTagRecognizerManager` | `StartTagDetector(RecognizerMode recognizerMode)`, `StopTagDetector()`, `SetDetectStatus(bool isDetect)` | Configure and consume results as shown in the TagRecognizer sample |
@@ -295,7 +294,6 @@ SpatialMap retains `StartSlamMap()`, `SaveSlamMap()`, `LoadSlamMap(string mapPat
 
 Callbacks are dispatched on the Unity main thread. In-flight operation completion survives disabling its manager; disabling one scene does not discard the shared callback queue. Localization similarity updates coalesce to the latest value between updates, so they do not accumulate indefinitely while no map scene is active. A native completion timeout reports that the operation is still pending and retains its gate; it does not cancel an unsafe native operation or authorize overlapping requests. These protections do not prove that the known supplier pose-lock stall during `xslam_reset_slam` is resolved.
 
-`StartPlaneDetction()` uses a cancellable readiness coroutine with a ten-second timeout instead of blocking the Unity main thread. `StopPlaneDetection()` and component disable cancel pending startup. Plane payload parsing validates declared lengths and counts before reading or allocating; rejected data is not a valid plane result. These checks cannot recover from a crash inside the native implementation.
 
 Spatial-map operations require an Android player and a ready SDK. `SaveSlamMap()` returns **null** when unavailable; otherwise it returns the requested output path before asynchronous completion. Wait for the save event and verify the file before loading or sharing it. `StartSlamMap()` resets SLAM; it does not itself enable feature-point visualization.
 
@@ -366,7 +364,7 @@ Calls such as `readRGBCalibration`, `readToFCalibration`, and stereo calibration
 
 ### Binding and namespace migration
 
-The separate `XvNativeAPI` class has been removed. Its 15 remaining declarations reside in the global `API` class under `Additional xv-wrapper bindings`, with their original native library, entry points, and signatures preserved. Replace `XvNativeAPI.Method(...)` with `API.Method(...)` in application code.
+The separate `XvNativeAPI` class has been removed. Its 13 remaining declarations reside in the global `API` class under `Additional xv-wrapper bindings`, with their original native library, entry points, and signatures preserved. Replace `XvNativeAPI.Method(...)` with `API.Method(...)` in application code.
 
 | Return type | Migrated declaration |
 | --- | --- |
@@ -380,8 +378,6 @@ The separate `XvNativeAPI` class has been removed. Its 15 remaining declarations
 | `bool` | `setPmdTofIRFunction()` |
 | `int` | `xv_start_skeleton_ex_with_cb()` |
 | `bool` | `xvReadStereoFisheyesCalibration()` |
-| `void` | `xv_recognize_from_local(string name)` |
-| `void` | `xv_audio_recognize_switch_source(int source)` |
 | `bool` | `xv_get_prob(double[] poseData)` |
 | `bool` | `xv_get_tofir_image(IntPtr data, int width, int height)` |
 | `void` | `startTofIRStream()` |
@@ -390,11 +386,19 @@ These declarations use `DllImport("xv-wrapper")`; `rgb_set_exposure` maps to the
 
 `XvGazeButton` now belongs to `Singray.UI.Input`. Replace `using Xvisio.Input.UI;` with `using Singray.UI.Input;` for consumers of that component. Its Unity asset GUID is preserved, so existing serialized references are retained.
 
-The AI Talk implementation and sample have been removed; they are no longer supported integration entry points. Separate speech examples remain. The obsolete branding postprocessor and legacy Java demo activities were also removed. This cleanup does not remove the native SDK initialization stack, required Android manifest entries, or supplier libraries.
+### ARM64 compatibility
+
+The bundled G2 libraries do not export `xv_get_sony_tof_image`, `xslam_stop_skeleton_with_cb` or `xv_rgb_device_get_rgba`. These declarations remain for source compatibility. Avoid calling them with the bundled libraries.
+
+### Removed in 4.2.0.4
+
+- Plane detection included `XvPlaneManager`, `API.plane`, `xslam_start_detect_plane_from_tof`, `xslam_start_detect_plane_from_tof_nosurface`, `xslam_get_plane_from_tof` and `xslam_stop_detect_plane_from_tof`.
+- Eye tracking included `XvEyeTrackingManager` and `start_et_gaze_callback`.
+- Speech included `XvSpeechVoiceManager`, `xv_recognize_from_local` and `xv_audio_recognize_switch_source`.
 
 ### Verification scope
 
-The recorded project editor is Unity `2022.3.62f3`. Managed runtime and Editor compilation completed with no errors, with existing warnings. Eight plane-parser checks passed. Device verification of RGBD, ToF Point Cloud, Plane Detection, and Spatial Map remains pending; see the [regression checklist](Demo-and-User-Guide.md#device-regression-checklist).
+The recorded project editor is `2022.3.62f3`. See the [device regression checklist](Demo-and-User-Guide.md#device-regression-checklist).
 
 Replacing an AAR can change native behavior without changing any C# signature. Validate startup, frame delivery, timestamps, sensor settings, pause/resume, and shutdown on the target firmware after a native library update. The documented interfaces were checked against source; this reference is not a claim that device regression tests have passed for the current binary.
 

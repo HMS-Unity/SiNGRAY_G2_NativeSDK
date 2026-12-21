@@ -32,7 +32,7 @@ The text reference audit found six links from assets under Core into sample asse
 5. Set your own application ID, version and signing configuration. `com.singray.ToFViewer` and `singray SDK` identify this checkout's demonstration app. Do not replace an existing application project's complete ProjectSettings folder. The reference settings still contain a developer-specific keystore path; no signing key is included or required to be copied from that path.
 6. Merge the Android manifest with the customer application deliberately. Preserve the existing vendor Activity/Launcher handoff and native integration until independently verified. Review feature permissions and resulting merged manifests; do not treat a permission declaration as proof that an ordinary app receives privileged hardware capabilities.
 
-The current `com.xv.XvApp` startup imports and initializes speech and DLNA classes. Therefore disabling the SpeechVoice example does not authorize removing its AAR or the vendor startup dependencies. Keep native entry points and vendor namespaces unchanged.
+Keep the DLNA dependencies used by `com.xv.XvApp`. The speech AAR and its startup code were removed in 4.2.0.4.
 
 ## Initialize a scene
 

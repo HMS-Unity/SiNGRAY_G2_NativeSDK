@@ -4,6 +4,10 @@ Native SDK and Unity integration for SiNGRAY G2 AR devices, including Android na
 
 ## Update log
 
+### 2026-12-21 | SDK cleanup
+
+- Removed plane detection, eye tracking, speech recognition and legacy test scripts. Review the [breaking changes](RELEASE_NOTES.md#4204---december-21-2026) before upgrading.
+
 ### 2026-12-21 | Spatial Map
 
 - Reduced the risk of freezing during SLAM reset and corrected a false error in Save Map. See [Release Notes](RELEASE_NOTES.md#4203---december-21-2026).
@@ -61,9 +65,9 @@ Actual Editor screenshot captured on October 7, 2026. It shows the Android targe
 
 ## Current integration changes
 
-- Consolidated the 19 additional `xv-wrapper` bindings into the global `API` class. Update callers of the removed `XvNativeAPI` class to use `API`.
+- Consolidated the supported `xv-wrapper` bindings into the global `API` class. Update callers of the removed `XvNativeAPI` class to use `API`.
 - Moved `XvGazeButton` to `Singray.UI.Input` while preserving its asset identity.
-- Removed the obsolete branding postprocessor, legacy Java demo activities, and AI Talk implementation and sample. Required native libraries and the separate speech examples remain.
+- Removed the obsolete branding postprocessor, legacy Java demo activities, and AI Talk implementation and sample. Required native libraries remain.
 - Updated RGBD preview setup, ToF point-cloud display startup, plane-detection initialization and parsing, and spatial-map callback and native-memory handling.
 
 ## Validation status

@@ -25,7 +25,7 @@ Updated: 2026-11-03. Status: documentation and local file review prepared; produ
 3. Shared `ProjectBuild.cs`, Android bridge code, manifests and vendor AARs mix required functionality with local-only features. Path exclusions cannot determine which historical/native code is an unauthorized new addition. Review actual publication diffs; do not delete whole required files or vendor APIs to remove sample entries.
 4. The package manifest contains internal Unity-MCP and its lock dependency graph. Only the local review copy is filtered. The source project remains unchanged; the filtered copy is not clean-import tested.
 5. The reference ProjectSettings contain machine-specific signing configuration. Supply customer instructions and use customer identity/signing; do not distribute developer keys or overwrite customer ProjectSettings.
-6. Canceled speech sample entries stay disabled, but `XvApp.java` still initializes speech and DLNA. Preserve the current native/Java dependency chain until a separately verified feature split exists.
+6. Verify DLNA initialization in `com.xv.XvApp` and remove any old `aitalk-release.aar` from upgraded projects.
 7. Serialized layer indices, Resources paths, hidden MRTK example source dependencies and package GUIDs require import checks. Text GUID scans do not replace `AssetDatabase.GetDependencies` or Unity missing-component validation.
 8. The checkout has existing staged eye-tracking deletions and other unpublished work. This review does not approve those deletions or change the Git index. A final source tree and commit must be selected before publishing checksums as an official release.
 
@@ -33,7 +33,7 @@ Updated: 2026-11-03. Status: documentation and local file review prepared; produ
 
 MRTK2 and IRToWorld have user-reported G2 acceptance with no observed issues on 2026-11-03. Earlier feature acceptance remains in `../SDK-Customer-Delivery-Plan.txt` and `../SDK-Iteration-Log.txt`. Brief user feedback does not establish every checklist scenario or sustained shared-feature regression.
 
-IPD and RTSP playback issues remain deferred, not passed. Electrochromic source/managed checks do not establish optical hardware acceptance. Gaze and other unconfirmed per-scenario tests remain subject to their feature records. PlaneDetection was skipped; SpeechVoice example was canceled. Do not advertise all capabilities as device-accepted.
+IPD and RTSP playback issues remain deferred, not passed. Electrochromic source/managed checks do not establish optical hardware acceptance. Gaze and other unconfirmed per-scenario tests remain subject to their feature records. Do not advertise all capabilities as device-accepted.
 
 ## Clean customer project procedure
 
