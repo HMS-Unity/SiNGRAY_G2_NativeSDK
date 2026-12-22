@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using Singray.Foundation.SampleScenes;
+using Singray.G2;
 using UnityEditor;
 using UnityEditor.Build.Player;
 using UnityEditor.SceneManagement;
@@ -33,6 +34,7 @@ namespace Singray.Foundation
             {
                 CheckPointBuffer(root, output);
                 CheckRgbTexture();
+                CheckFisheyes(root);
                 CheckMeshWait(root);
                 CheckScreenshotGate(root);
                 var result = PlayerBuildInterface.CompilePlayerScripts(new ScriptCompilationSettings
@@ -45,7 +47,7 @@ namespace Singray.Foundation
                     "Android script compilation produced no assemblies.");
                 string report = $"PASS: {checks} resource lifecycle checks; Android script compilation: {result.assemblies.Count} assemblies.\n" +
                     "Editor checks cover bounded point buffering and writer cleanup, RGB texture replacement/stop, " +
-                    "nonblocking mesh wait/timeout, and screenshot fresh-frame/timeout gates.\n" +
+                    "four-channel fisheye routing, nonblocking mesh wait/timeout, and screenshot fresh-frame/timeout gates.\n" +
                     "G2 native streams, rendering, file capture and device lifecycle still require hardware testing.\n";
                 File.WriteAllText(output + "/validation.txt", report);
                 Debug.Log(report);
@@ -61,6 +63,102 @@ namespace Singray.Foundation
                 EditorUtility.ClearProgressBar();
                 UnityEngine.Object.DestroyImmediate(root);
                 EditorSceneManager.ClosePreviewScene(scene);
+            }
+        }
+
+        private static bool ReadFisheye(int index, IntPtr pixels, int width, int height, ref double timestamp)
+        {
+            timestamp = 100 + index;
+            return true;
+        }
+
+        private static void CheckFisheyes(GameObject root)
+        {
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+            var streams = new[] { SingrayG2SensorStream.Fisheye0, SingrayG2SensorStream.Fisheye1,
+                SingrayG2SensorStream.Fisheye2, SingrayG2SensorStream.Fisheye3 };
+            var types = new[] { XvCameraStreamType.LeftStereoCameraStream, XvCameraStreamType.RightStereoCameraStream,
+                XvCameraStreamType.Fisheye2, XvCameraStreamType.Fisheye3 };
+            Require((int)streams[0] == 3 && (int)streams[1] == 4 && (int)SingrayG2SensorStream.ComputeCamera == 5 &&
+                streams[0] == SingrayG2SensorStream.LeftTrackingCamera && streams[1] == SingrayG2SensorStream.RightTrackingCamera,
+                "Legacy stream IDs changed.");
+            var assembly = typeof(XvCameraManager).Assembly;
+            var native = assembly.GetType("Singray.Foundation.XvStereoNative", true);
+            var adapter = typeof(SingrayG2Manager).Assembly.GetType("Singray.G2.SingrayG2NativeBackend", true);
+            var mapping = adapter.GetMethod("ToVendorStream", flags);
+            var manager = root.AddComponent<XvCameraManager>();
+            var demo = root.AddComponent<CameraDemo>();
+            Set(demo, "cameManager", manager);
+            var saved = new Dictionary<FieldInfo, object>();
+            void Mock(string name, Delegate value)
+            {
+                var field = native.GetField(name, flags);
+                saved.Add(field, field.GetValue(null));
+                field.SetValue(null, value);
+            }
+
+            int starts = 0, stops = 0, count = 4;
+            var frames = new Dictionary<SingrayG2SensorStream, double>();
+            Action<SingrayG2SensorStream, SingrayG2CameraFrame> receive = (stream, frame) =>
+                frames.Add(stream, frame.Timestamp);
+            var backend = (IDisposable)Activator.CreateInstance(adapter, new object[] { root.transform });
+            try
+            {
+                adapter.GetEvent("CameraFrameArrived").AddEventHandler(backend, receive);
+                Mock("Ready", (Func<bool>)(() => true));
+                Mock("Start", (Action)(() => starts++));
+                Mock("Stop", (Action)(() => stops++));
+                Mock("CameraCount", (Func<int>)(() => count));
+                Mock("Width", (Func<int>)(() => 4));
+                Mock("Height", (Func<int>)(() => 2));
+                Mock("Read", Delegate.CreateDelegate(native.GetField("Read", flags).FieldType,
+                    typeof(SdkResourceLifecycleValidation).GetMethod("ReadFisheye", flags)));
+                demo.StartLeftStereoCamera();
+                demo.StartRightStereoCamera();
+                demo.StartFisheyeCamera2();
+                demo.StartFisheyeCamera2();
+                demo.StartFisheyeCamera3();
+                Call(manager, "Update");
+                Require(starts == 1 && frames.Count == 4, "Expected one hardware start and four frame events.");
+                for (int i = 0; i < 4; i++)
+                {
+                    Require((XvCameraStreamType)mapping.Invoke(null, new object[] { streams[i] }) == types[i] &&
+                        manager.IsOn(types[i]) && frames[streams[i]] == 100 + i, "Fisheye routing failed for " + i);
+                }
+                demo.StopFisheyeCamera2();
+                Require(!manager.IsOn(types[2]) && manager.IsOn(types[0]) && manager.IsOn(types[1]) &&
+                    manager.IsOn(types[3]) && stops == 0, "Single-channel stop interrupted other readers.");
+                demo.StartFisheyeCamera2();
+                Require(manager.IsOn(types[2]) && starts == 1, "Restart interrupted the shared stream.");
+                Call(demo, "OnDisable");
+                Require(stops == 1 && Array.TrueForAll(types, type => !manager.IsOn(type)), "Viewer leaked a reader.");
+                count = 2;
+                demo.StartLeftStereoCamera();
+                demo.StartFisheyeCamera2();
+                demo.StartFisheyeCamera3();
+                Require(manager.IsOn(types[0]) && !manager.IsOn(types[2]) && !manager.IsOn(types[3]),
+                    "Two-camera device accepted an unavailable index.");
+            }
+            finally
+            {
+                Call(demo, "OnDisable");
+                backend.Dispose();
+                foreach (var pair in saved) pair.Key.SetValue(null, pair.Value);
+            }
+
+            var simType = adapter.Assembly.GetType("Singray.G2.SingrayG2SimulationBackend", true);
+            using (var sim = (IDisposable)Activator.CreateInstance(simType))
+            {
+                frames.Clear();
+                simType.GetEvent("CameraFrameArrived").AddEventHandler(sim, receive);
+                foreach (var stream in streams) simType.GetMethod("StartSensor").Invoke(sim, new object[] { stream });
+                simType.GetMethod("StartSensor").Invoke(sim, new object[] { SingrayG2SensorStream.LeftTrackingCamera });
+                simType.GetMethod("Tick").Invoke(sim, new object[] { 1.0 });
+                Require(frames.Count == 4, "Simulation duplicated a legacy alias.");
+                frames.Clear();
+                simType.GetMethod("StopSensor").Invoke(sim, new object[] { SingrayG2SensorStream.RightTrackingCamera });
+                simType.GetMethod("Tick").Invoke(sim, new object[] { 2.0 });
+                Require(frames.Count == 3 && !frames.ContainsKey(streams[1]), "Simulation ignored legacy stop.");
             }
         }
 

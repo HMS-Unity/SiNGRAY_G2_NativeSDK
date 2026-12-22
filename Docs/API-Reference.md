@@ -61,9 +61,54 @@ Stop owned streams before changing runtime mode, then restart the required featu
 | `Rgb` | `ARCameraStream` |
 | `TofDepth` | `TofDepthCameraStream` |
 | `TofInfrared` | `TofIRCameraStream` |
-| `LeftTrackingCamera` | `LeftStereoCameraStream` |
-| `RightTrackingCamera` | `RightStereoCameraStream` |
+| `Fisheye0` (alias of `LeftTrackingCamera`) | `LeftStereoCameraStream` |
+| `Fisheye1` (alias of `RightTrackingCamera`) | `RightStereoCameraStream` |
+| `Fisheye2` | `Fisheye2` |
+| `Fisheye3` | `Fisheye3` |
 | `ComputeCamera` | `WebCameraStream` |
+
+### Four fisheye cameras
+
+Use `SingrayG2Manager` for all four channels. Existing stream values are unchanged. The four enum values are 3, 4, 6 and 7. Do not cast a physical index to `SingrayG2SensorStream`. Both legacy names and aliases appear in `Enum.GetValues`. Use an explicit list to avoid duplicate entries.
+
+```csharp
+using Singray.G2;
+using UnityEngine;
+
+public sealed class FisheyePreview : MonoBehaviour
+{
+    private static readonly SingrayG2SensorStream[] Channels =
+    {
+        SingrayG2SensorStream.Fisheye0, SingrayG2SensorStream.Fisheye1,
+        SingrayG2SensorStream.Fisheye2, SingrayG2SensorStream.Fisheye3
+    };
+    private SingrayG2Manager sdk;
+
+    private void OnEnable()
+    {
+        sdk = SingrayG2Manager.Instance;
+        sdk.CameraFrameArrived += OnFrame;
+        foreach (var channel in Channels) sdk.StartSensor(channel);
+    }
+
+    private void OnFrame(SingrayG2SensorStream stream, SingrayG2CameraFrame frame)
+    {
+        if (stream != SingrayG2SensorStream.Fisheye2) return;
+        // Display frame.Texture here. The SDK owns the texture.
+    }
+
+    private void OnDisable()
+    {
+        if (sdk == null) return;
+        sdk.CameraFrameArrived -= OnFrame;
+        foreach (var channel in Channels) sdk.StopSensor(channel);
+    }
+}
+```
+
+Start capture after device initialization. To pause just one channel, call `sdk.StopSensor(SingrayG2SensorStream.Fisheye2)` outside the callback. Resume it with `StartSensor`. The last active reader stops the shared hardware stream. Repeated starts on the same manager do not add subscriptions. Use one owner per channel on that manager.
+
+On G2, indices 2 and 3 require matching calibration entries. An unavailable channel closes without producing frames. A native reader also closes if its first frame does not arrive within ten seconds. Check `IsSensorRunning` for reader state and `CameraFrameArrived` for actual delivery. Editor simulation generates synthetic frames independently of device calibration.
 
 ### Configuration types
 
@@ -252,11 +297,11 @@ Use `using Singray.Foundation;` for these managers. Most require device services
 
 `XvCameraManager` exposes `StartCapture(XvCameraStreamType)`, `StopCapture(XvCameraStreamType)`, and `IsOn(XvCameraStreamType)`. Its settings are exposed through `XvARCameraParameter`, `XvWebCameraParameter`, and `XvTofCameraParameter`.
 
-Static `UnityEvent<cameraData>` events are `onARCameraStreamFrameArrived`, `onLeftStereoStreamFrameArrived`, `onRightStereoStreamFrameArrived`, `onTofDepthCameraStreamFrameArrived`, `onTofIRCameraStreamFrameArrived`, and `onWebCameraStreamFrameArrived`. Subscribe with `AddListener` and remove the same handler with `RemoveListener`.
+Static `UnityEvent<cameraData>` events are `onARCameraStreamFrameArrived`, `onLeftStereoStreamFrameArrived`, `onRightStereoStreamFrameArrived`, `onFisheye2FrameArrived`, `onFisheye3FrameArrived`, `onTofDepthCameraStreamFrameArrived`, `onTofIRCameraStreamFrameArrived`, and `onWebCameraStreamFrameArrived`. Subscribe with `AddListener` and remove the same handler with `RemoveListener`.
 
-For indexed fisheye readers, construct `XvStereoCamera` with an `XvStereoCameraParameter` and a frame callback. `StereoCameraIndex.LeftEye = 0` and `RightEye = 1` retain their values; `Camera2 = 2` and `Camera3 = 3` address the additional physical channels. Call `StartCapture()`, tick `Update()` on Unity's main thread, and call `StopCapture()` when leaving or disabling the owner. The active index is captured at start; changed settings take effect on the next start. Channels 2/3 check the connected device's calibration count before indexed native reads and remain unavailable on two-camera devices. Do not infer physical mounting directions from indices 2/3.
+For direct control outside the managed stream API, construct `XvStereoCamera` with an `XvStereoCameraParameter` and a frame callback. `StereoCameraIndex.LeftEye = 0` and `RightEye = 1` retain their values; `Camera2 = 2` and `Camera3 = 3` address the additional physical channels. Call `StartCapture()`, tick `Update()` on Unity's main thread, and call `StopCapture()` when leaving or disabling the owner. The active index is captured at start; changed settings take effect on the next start. Channels 2/3 check the connected device's calibration count before indexed native reads and remain unavailable on two-camera devices. Do not infer physical mounting directions from indices 2/3.
 
-All `XvStereoCamera` readers share the native stream: the first reader starts it and the final reader stops it. Stop releases that reader's pinned buffer and texture. Returned `cameraData.tex` is borrowed and may be replaced or destroyed on resolution change/stop; do not retain it as a permanent image. `CameraDemo` demonstrates channels 2/3 with separate Start/Stop controls, while existing `XvCameraManager` left/right events remain unchanged.
+All `XvStereoCamera` readers share the native stream: the first reader starts it and the final reader stops it. Stop releases that reader's pinned buffer and texture. Returned `cameraData.tex` is borrowed and may be replaced or destroyed on resolution change/stop; do not retain it as a permanent image. `CameraDemo` uses `XvCameraManager` for all four channels. The manager updates its readers automatically.
 
 Point-cloud methods are `StartTofPointCloud()`, `GetPointCloudData(out Vector3[] data)`, and `StopTofPointCloud()`. ToF exposure overloads are `SetTofExposure(int exposureTimeMs)` and `SetTofExposure(int libmode, int resulution, int fps, float exposureTimeMs)`; preserve the supplier-specific parameter semantics.
 

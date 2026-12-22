@@ -11,6 +11,7 @@ namespace Singray.G2
         private readonly Transform root;
         private readonly List<GameObject> ownedBackendObjects = new List<GameObject>();
         private readonly Vector3[] imuBuffer = new Vector3[3];
+        private readonly HashSet<XvCameraStreamType> fisheyes = new HashSet<XvCameraStreamType>();
         private XvCameraManager cameraBackend;
         private XvSystemSettingManager systemBackend;
         private XvRgbdManager rgbdBackend;
@@ -27,6 +28,8 @@ namespace Singray.G2
             XvCameraManager.onTofIRCameraStreamFrameArrived.AddListener(OnTofInfraredFrame);
             XvCameraManager.onLeftStereoStreamFrameArrived.AddListener(OnLeftTrackingFrame);
             XvCameraManager.onRightStereoStreamFrameArrived.AddListener(OnRightTrackingFrame);
+            XvCameraManager.onFisheye2FrameArrived.AddListener(OnFisheye2Frame);
+            XvCameraManager.onFisheye3FrameArrived.AddListener(OnFisheye3Frame);
             XvCameraManager.onWebCameraStreamFrameArrived.AddListener(OnComputeCameraFrame);
         }
 
@@ -120,8 +123,17 @@ namespace Singray.G2
         public void StartSensor(SingrayG2SensorStream stream)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            ApplyCameraSettings();
-            CameraBackend.StartCapture(ToVendorStream(stream));
+            var type = ToVendorStream(stream);
+            if (XvStereoCameraManager.Channel(type) >= 0)
+            {
+                CameraBackend.AcquireCapture(type, this);
+                fisheyes.Add(type);
+            }
+            else
+            {
+                ApplyCameraSettings();
+                CameraBackend.StartCapture(type);
+            }
             MyDebugTool.LogDiagnostic("SENSOR", "native-start-" + stream, $"backend=native stream={stream}", 0f);
 #else
             MyDebugTool.LogDiagnosticWarning("SENSOR", "native-editor-start-" + stream, $"stream={stream} requires a Singray G2 Android device", 0f);
@@ -131,7 +143,12 @@ namespace Singray.G2
         public void StopSensor(SingrayG2SensorStream stream)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            CameraBackend.StopCapture(ToVendorStream(stream));
+            var type = ToVendorStream(stream);
+            if (XvStereoCameraManager.Channel(type) >= 0)
+            {
+                if (fisheyes.Remove(type)) XvCameraManager.ReleaseCapture(type, this);
+            }
+            else CameraBackend.StopCapture(type);
             MyDebugTool.LogDiagnostic("SENSOR", "native-stop-" + stream, $"backend=native stream={stream}", 0f);
 #else
             MyDebugTool.LogDiagnostic("SENSOR", "native-editor-stop-" + stream, $"stream={stream} is not running in Editor", 0f);
@@ -262,8 +279,12 @@ namespace Singray.G2
             XvCameraManager.onTofIRCameraStreamFrameArrived.RemoveListener(OnTofInfraredFrame);
             XvCameraManager.onLeftStereoStreamFrameArrived.RemoveListener(OnLeftTrackingFrame);
             XvCameraManager.onRightStereoStreamFrameArrived.RemoveListener(OnRightTrackingFrame);
+            XvCameraManager.onFisheye2FrameArrived.RemoveListener(OnFisheye2Frame);
+            XvCameraManager.onFisheye3FrameArrived.RemoveListener(OnFisheye3Frame);
             XvCameraManager.onWebCameraStreamFrameArrived.RemoveListener(OnComputeCameraFrame);
             StopDeviceEvents();
+            foreach (var type in fisheyes) XvCameraManager.ReleaseCapture(type, this);
+            fisheyes.Clear();
 
             for (int i = 0; i < ownedBackendObjects.Count; ++i)
             {
@@ -316,6 +337,8 @@ namespace Singray.G2
         private void OnTofInfraredFrame(cameraData data) => PublishFrame(SingrayG2SensorStream.TofInfrared, data);
         private void OnLeftTrackingFrame(cameraData data) => PublishFrame(SingrayG2SensorStream.LeftTrackingCamera, data);
         private void OnRightTrackingFrame(cameraData data) => PublishFrame(SingrayG2SensorStream.RightTrackingCamera, data);
+        private void OnFisheye2Frame(cameraData data) => PublishFrame(SingrayG2SensorStream.Fisheye2, data);
+        private void OnFisheye3Frame(cameraData data) => PublishFrame(SingrayG2SensorStream.Fisheye3, data);
         private void OnComputeCameraFrame(cameraData data) => PublishFrame(SingrayG2SensorStream.ComputeCamera, data);
 
         private void PublishFrame(SingrayG2SensorStream stream, cameraData data)
@@ -349,6 +372,8 @@ namespace Singray.G2
                 case SingrayG2SensorStream.TofInfrared: return XvCameraStreamType.TofIRCameraStream;
                 case SingrayG2SensorStream.LeftTrackingCamera: return XvCameraStreamType.LeftStereoCameraStream;
                 case SingrayG2SensorStream.RightTrackingCamera: return XvCameraStreamType.RightStereoCameraStream;
+                case SingrayG2SensorStream.Fisheye2: return XvCameraStreamType.Fisheye2;
+                case SingrayG2SensorStream.Fisheye3: return XvCameraStreamType.Fisheye3;
                 case SingrayG2SensorStream.ComputeCamera: return XvCameraStreamType.WebCameraStream;
                 default: throw new ArgumentOutOfRangeException(nameof(stream), stream, null);
             }

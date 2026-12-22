@@ -15,7 +15,7 @@ namespace Singray.Foundation
     /// ToF camera
     /// AR glasses camera
     /// Compute unit camera
-    /// Left and right fisheye cameras
+    /// Four indexed fisheye cameras
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class XvCameraManager : MonoBehaviour
@@ -160,6 +160,8 @@ namespace Singray.Foundation
         public static UnityEvent<cameraData> onARCameraStreamFrameArrived = new UnityEvent<cameraData>();
         public static UnityEvent<cameraData> onLeftStereoStreamFrameArrived = new UnityEvent<cameraData>();
         public static UnityEvent<cameraData> onRightStereoStreamFrameArrived = new UnityEvent<cameraData>();
+        public static UnityEvent<cameraData> onFisheye2FrameArrived = new UnityEvent<cameraData>();
+        public static UnityEvent<cameraData> onFisheye3FrameArrived = new UnityEvent<cameraData>();
         public static UnityEvent<cameraData> onTofDepthCameraStreamFrameArrived = new UnityEvent<cameraData>();
         public static UnityEvent<cameraData> onTofIRCameraStreamFrameArrived = new UnityEvent<cameraData>();
         public static UnityEvent<cameraData> onWebCameraStreamFrameArrived = new UnityEvent<cameraData>();
@@ -213,6 +215,14 @@ namespace Singray.Foundation
 
         private void StartCaptureCore(XvCameraStreamType cameraType)
         {
+            int channel = XvStereoCameraManager.Channel(cameraType);
+            // The indexed reader handles SDK readiness and its own first-frame timeout.
+            if (channel >= 0)
+            {
+                XvStereoCameraManager.Start(channel);
+                return;
+            }
+
 
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (!API.xslam_ready())
@@ -253,25 +263,6 @@ namespace Singray.Foundation
 
                     XvTofManager.GetXvTofManager().StartCapture(XvTofCameraParameter);
                     break;
-                case XvCameraStreamType.LeftStereoCameraStream:
-
-                    XvStereoCameraParameter XvLeftStereoCameraParameter = new XvStereoCameraParameter()
-                    {
-                        cameraIndex = StereoCameraIndex.LeftEye
-                    };
-
-
-                    XvStereoCameraManager.GetXvStereoCameraManager(true).StartCapture(XvLeftStereoCameraParameter);
-                    break;
-                case XvCameraStreamType.RightStereoCameraStream:
-                    XvStereoCameraParameter XvRightStereoCameraParameter = new XvStereoCameraParameter()
-                    {
-                        cameraIndex = StereoCameraIndex.RightEye
-                    };
-
-                    XvStereoCameraManager.GetXvStereoCameraManager(false).StartCapture(XvRightStereoCameraParameter);
-
-                    break;
                 default:
                     break;
             }
@@ -296,6 +287,13 @@ namespace Singray.Foundation
 
         private static void StopNativeCapture(XvCameraStreamType cameraType)
         {
+            int channel = XvStereoCameraManager.Channel(cameraType);
+            if (channel >= 0)
+            {
+                XvStereoCameraManager.Stop(channel);
+                return;
+            }
+
             switch (cameraType)
             {
                 case XvCameraStreamType.WebCameraStream:
@@ -313,13 +311,6 @@ namespace Singray.Foundation
                     XvTofManager.GetXvTofManager().StopCapture(TofStreamType.IRStream);
                     break;
 
-                case XvCameraStreamType.LeftStereoCameraStream:
-                    XvStereoCameraManager.GetXvStereoCameraManager(true).StopCapture();
-
-                    break;
-                case XvCameraStreamType.RightStereoCameraStream:
-                    XvStereoCameraManager.GetXvStereoCameraManager(false).StopCapture();
-                    break;
                 default:
                     break;
             }
@@ -327,6 +318,9 @@ namespace Singray.Foundation
 
         public bool IsOn(XvCameraStreamType cameraType)
         {
+            int channel = XvStereoCameraManager.Channel(cameraType);
+            if (channel >= 0) return XvStereoCameraManager.Running(channel);
+
             switch (cameraType)
             {
                 case XvCameraStreamType.WebCameraStream:
@@ -342,13 +336,6 @@ namespace Singray.Foundation
                 case XvCameraStreamType.TofIRCameraStream:
 
                     return XvTofManager.GetXvTofManager().IsOn(TofStreamType.IRStream);
-
-                case XvCameraStreamType.LeftStereoCameraStream:
-                    return XvStereoCameraManager.GetXvStereoCameraManager(true).IsOn;
-
-
-                case XvCameraStreamType.RightStereoCameraStream:
-                    return XvStereoCameraManager.GetXvStereoCameraManager(false).IsOn;
 
                 default:
                     break;
@@ -368,15 +355,7 @@ namespace Singray.Foundation
             }
 #endif
 
-            if (XvStereoCameraManager.GetXvStereoCameraManager(true).IsOn)
-            {
-                XvStereoCameraManager.GetXvStereoCameraManager(true).Update();
-            }
-
-            if (XvStereoCameraManager.GetXvStereoCameraManager(false).IsOn)
-            {
-                XvStereoCameraManager.GetXvStereoCameraManager(false).Update();
-            }
+            XvStereoCameraManager.UpdateAll();
             XvTofManager.GetXvTofManager().Update();
 
             if (XvARCameraManager.GetXvARCameraManager().IsOn)
@@ -532,6 +511,8 @@ namespace Singray.Foundation
             StopCapture(XvCameraStreamType.TofIRCameraStream);
             StopCapture(XvCameraStreamType.LeftStereoCameraStream);
             StopCapture(XvCameraStreamType.RightStereoCameraStream);
+            StopCapture(XvCameraStreamType.Fisheye2);
+            StopCapture(XvCameraStreamType.Fisheye3);
         }
 
 
@@ -755,6 +736,8 @@ namespace Singray.Foundation
 
         LeftStereoCameraStream,//Left fisheye camera
         RightStereoCameraStream,//Right fisheye camera
+        Fisheye2 = 6,
+        Fisheye3 = 7,
     }
 
     public class cameraData

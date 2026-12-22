@@ -10,7 +10,8 @@ namespace Singray.Foundation
         private static readonly Dictionary<XvCameraStreamType, HashSet<object>> owners =
             new Dictionary<XvCameraStreamType, HashSet<object>>();
         internal static bool Managed(XvCameraStreamType type) =>
-            type == XvCameraStreamType.ARCameraStream || type == XvCameraStreamType.TofDepthCameraStream;
+            type == XvCameraStreamType.ARCameraStream || type == XvCameraStreamType.TofDepthCameraStream ||
+            XvStereoCameraManager.Channel(type) >= 0;
         internal static bool Register(XvCameraStreamType type, object owner)
         {
             if (owner == null) throw new ArgumentNullException(nameof(owner));

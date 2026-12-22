@@ -23,7 +23,12 @@ namespace Singray.G2
         TofInfrared,
         LeftTrackingCamera,
         RightTrackingCamera,
-        ComputeCamera
+        ComputeCamera,
+        // Preserve existing stream IDs. Hardware indices are not enum values.
+        Fisheye0 = LeftTrackingCamera,
+        Fisheye1 = RightTrackingCamera,
+        Fisheye2 = 6,
+        Fisheye3 = 7
     }
 
     public enum SingrayG2RgbResolution

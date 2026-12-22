@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Events;
 using UnityEngine.Scripting.APIUpdating;
 namespace Singray.Foundation
 {
@@ -29,8 +30,7 @@ namespace Singray.Foundation
         public RawImage tofIRCameraImage;
         public RawImage fisheyeCamera2Image;
         public RawImage fisheyeCamera3Image;
-        private XvStereoCamera fisheyeCamera2;
-        private XvStereoCamera fisheyeCamera3;
+        private readonly HashSet<XvCameraStreamType> activeFisheyes = new HashSet<XvCameraStreamType>();
         private XvRgbResolutionPanel rgbResolutionPanel;
 
 
@@ -130,8 +130,6 @@ namespace Singray.Foundation
         // Update is called once per frame
         void Update()
         {
-            fisheyeCamera2?.Update();
-            fisheyeCamera3?.Update();
          
             if (Input.GetKeyDown(KeyCode.LeftArrow))
             {
@@ -234,39 +232,17 @@ namespace Singray.Foundation
 
         }
 
-        public void StartLeftStereoCamera() {
-            XvCameraManager.onLeftStereoStreamFrameArrived.AddListener(onLeftStereoCameraFrameArrived);
+        public void StartLeftStereoCamera() => StartFisheye(XvCameraStreamType.LeftStereoCameraStream,
+            XvCameraManager.onLeftStereoStreamFrameArrived, onLeftStereoCameraFrameArrived);
 
-            cameManager.StartCapture(XvCameraStreamType.LeftStereoCameraStream);
+        public void StopLeftStereoCamera() => StopFisheye(XvCameraStreamType.LeftStereoCameraStream,
+            XvCameraManager.onLeftStereoStreamFrameArrived, onLeftStereoCameraFrameArrived, leftStereoCameraImage);
 
-        }
+        public void StartRightStereoCamera() => StartFisheye(XvCameraStreamType.RightStereoCameraStream,
+            XvCameraManager.onRightStereoStreamFrameArrived, onRightStereoCameraFrameArrived);
 
-        public void StopLeftStereoCamera()
-        {
-            XvCameraManager.onLeftStereoStreamFrameArrived.RemoveListener(onLeftStereoCameraFrameArrived);
-
-            cameManager.StopCapture(XvCameraStreamType.LeftStereoCameraStream);
-            leftStereoCameraImage.texture = null;
-
-        }
-
-        public void StartRightStereoCamera()
-        {
-            XvCameraManager.onRightStereoStreamFrameArrived.AddListener(onRightStereoCameraFrameArrived);
-
-            cameManager.StartCapture(XvCameraStreamType.RightStereoCameraStream);
-
-        }
-
-        public void StopRightStereoCamera()
-        {
-            XvCameraManager.onRightStereoStreamFrameArrived.RemoveListener(onRightStereoCameraFrameArrived);
-
-            cameManager.StopCapture(XvCameraStreamType.RightStereoCameraStream);
-            rightStereoCameraImage.texture = null;
-
-        }
-
+        public void StopRightStereoCamera() => StopFisheye(XvCameraStreamType.RightStereoCameraStream,
+            XvCameraManager.onRightStereoStreamFrameArrived, onRightStereoCameraFrameArrived, rightStereoCameraImage);
 
         public void StartMRCaptureCamera()
         {
@@ -274,36 +250,47 @@ namespace Singray.Foundation
             captureManager.StartCapture();
         }
 
-        public void StartFisheyeCamera2()
+        public void StartFisheyeCamera2() => StartFisheye(XvCameraStreamType.Fisheye2,
+            XvCameraManager.onFisheye2FrameArrived, onFisheyeCamera2FrameArrived);
+
+        public void StopFisheyeCamera2() => StopFisheye(XvCameraStreamType.Fisheye2,
+            XvCameraManager.onFisheye2FrameArrived, onFisheyeCamera2FrameArrived, fisheyeCamera2Image);
+
+        public void StartFisheyeCamera3() => StartFisheye(XvCameraStreamType.Fisheye3,
+            XvCameraManager.onFisheye3FrameArrived, onFisheyeCamera3FrameArrived);
+
+        public void StopFisheyeCamera3() => StopFisheye(XvCameraStreamType.Fisheye3,
+            XvCameraManager.onFisheye3FrameArrived, onFisheyeCamera3FrameArrived, fisheyeCamera3Image);
+
+        private void onFisheyeCamera2FrameArrived(cameraData frame)
         {
-            if (fisheyeCamera2 == null)
-                fisheyeCamera2 = new XvStereoCamera(new XvStereoCameraParameter { cameraIndex = StereoCameraIndex.Camera2 },
-                    frame => { if (fisheyeCamera2Image != null) fisheyeCamera2Image.texture = frame.tex; });
-            fisheyeCamera2.StartCapture();
+            if (fisheyeCamera2Image != null) fisheyeCamera2Image.texture = frame.tex;
         }
 
-        public void StopFisheyeCamera2()
+        private void onFisheyeCamera3FrameArrived(cameraData frame)
         {
-            fisheyeCamera2?.StopCapture();
-            if (fisheyeCamera2Image != null) fisheyeCamera2Image.texture = null;
+            if (fisheyeCamera3Image != null) fisheyeCamera3Image.texture = frame.tex;
         }
 
-        public void StartFisheyeCamera3()
+        private void StartFisheye(XvCameraStreamType type, UnityEvent<cameraData> frames, UnityAction<cameraData> receive)
         {
-            if (fisheyeCamera3 == null)
-                fisheyeCamera3 = new XvStereoCamera(new XvStereoCameraParameter { cameraIndex = StereoCameraIndex.Camera3 },
-                    frame => { if (fisheyeCamera3Image != null) fisheyeCamera3Image.texture = frame.tex; });
-            fisheyeCamera3.StartCapture();
+            if (activeFisheyes.Add(type)) frames.AddListener(receive);
+            cameManager.StartCapture(type);
         }
 
-        public void StopFisheyeCamera3()
+        private void StopFisheye(XvCameraStreamType type, UnityEvent<cameraData> frames,
+            UnityAction<cameraData> receive, RawImage image)
         {
-            fisheyeCamera3?.StopCapture();
-            if (fisheyeCamera3Image != null) fisheyeCamera3Image.texture = null;
+            if (!activeFisheyes.Remove(type)) return;
+            frames.RemoveListener(receive);
+            if (cameManager != null) cameManager.StopCapture(type);
+            if (image != null) image.texture = null;
         }
 
         private void OnDisable()
         {
+            StopLeftStereoCamera();
+            StopRightStereoCamera();
             StopFisheyeCamera2();
             StopFisheyeCamera3();
         }

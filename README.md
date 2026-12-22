@@ -4,6 +4,10 @@ Native SDK and Unity integration for SiNGRAY G2 AR devices, including Android na
 
 ## Update log
 
+### 2026-12-22 | Four fisheye cameras
+
+- Start, stop and monitor [four fisheye channels](Docs/API-Reference.md#four-fisheye-cameras) through `SingrayG2Manager`. Existing left and right stream identifiers remain valid.
+
 ### 2026-12-21 | SDK cleanup
 
 - Removed plane detection, eye tracking, speech recognition and legacy test scripts. Review the [breaking changes](RELEASE_NOTES.md#4204---december-21-2026) before upgrading.
