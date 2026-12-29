@@ -38,6 +38,9 @@ namespace Singray.Foundation
         private int lastWidth = 0;
         private int lastHeight = 0;
         private int countTime = 0;
+        private int pendingWidth, pendingHeight;
+        private RgbResolution requestedResolution;
+        private bool waitingForSize;
 
         private XvARCameraParameter cameraParameter;
 
@@ -51,7 +54,10 @@ namespace Singray.Foundation
 
             MyDebugTool.Log("Create RGB texture rgbResolution:" + cameraParameter.rgbResolution);
 
-            switch (cameraParameter.rgbResolution)
+            requestedResolution = cameraParameter.rgbResolution;
+            waitingForSize = true;
+            pendingWidth = pendingHeight = 0;
+            switch (requestedResolution)
             {
                 case RgbResolution.RGB_1920x1080:
                     API.xslam_set_rgb_resolution(0);
@@ -132,6 +138,32 @@ namespace Singray.Foundation
             if (!Application.isPlaying) { UnityEngine.Object.DestroyImmediate(texture); return; }
 #endif
             UnityEngine.Object.Destroy(texture);
+        }
+
+        private bool CanReadFrame(int width, int height)
+        {
+            // The native dimensions can still describe the previous stream on the first update.
+            if (width <= 0 || height <= 0 || width > 3840 || height > 2160 ||
+                (waitingForSize && requestedResolution == RgbResolution.RGB_1280x720 && (width != 1280 || height != 720)))
+            {
+                pendingWidth = pendingHeight = 0;
+                return false;
+            }
+            if (!waitingForSize && width == lastWidth && height == lastHeight)
+            {
+                pendingWidth = pendingHeight = 0;
+                return true;
+            }
+            if (pendingWidth != width || pendingHeight != height)
+            {
+                pendingWidth = width;
+                pendingHeight = height;
+                return false;
+            }
+            if (waitingForSize)
+                Debug.Log($"[RGB-LIFE] stable dimensions {width}x{height} requested={requestedResolution}");
+            waitingForSize = false;
+            return true;
         }
 
         private void EnsureTexture(int width, int height)
@@ -227,7 +259,7 @@ namespace Singray.Foundation
                     int width = API.xslam_get_rgb_width();
                     int height = API.xslam_get_rgb_height();
 
-                    if (width > 0 && height > 0)
+                    if (CanReadFrame(width, height))
                     {
 
                         if (lastWidth != width || lastHeight != height)

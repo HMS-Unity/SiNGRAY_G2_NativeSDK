@@ -69,6 +69,25 @@ namespace Singray.Foundation
             internal readonly object FrameLock = new object();
             internal volatile bool Cancelled, Complete;
             internal bool NativeStarted;
+            internal bool PollRgb;
+            internal float StartDeadline, NextPoll;
+            internal double PreviousRgbTime, LastReadTime;
+            internal int RgbWidth, RgbHeight;
+            internal bool HasFreshPair;
+            internal API.TagData RgbTags;
+
+            // Keep scalar frame metadata only. The camera reuses its texture and frame object.
+            internal void ObserveRgb(cameraData data)
+            {
+                if (Cancelled || data == null || data.tex == null || data.texWidth <= 0 || data.texHeight <= 0) return;
+                double stamp = data.parameter.timeStamp;
+                if (stamp <= 0 || double.IsNaN(stamp) || double.IsInfinity(stamp) || stamp == PreviousRgbTime) return;
+                HasFreshPair = PreviousRgbTime > 0 && stamp > PreviousRgbTime &&
+                    RgbWidth == data.texWidth && RgbHeight == data.texHeight;
+                PreviousRgbTime = stamp;
+                RgbWidth = data.texWidth;
+                RgbHeight = data.texHeight;
+            }
             internal Thread Worker;
             internal TagDetection[] Latest;
             internal double ReceivedAt;
@@ -93,7 +112,7 @@ namespace Singray.Foundation
         private static readonly XvAprilTag.TagArrayCallback rgbCallback = OnDetecterTags;
         private static Action<XvTagRecognizerManager> acquireRgb = m => m.XvCameraManager.AcquireCapture(XvCameraStreamType.ARCameraStream, m.rgbOwner);
         private static Action<XvTagRecognizerManager> releaseRgb = m => Singray.Foundation.XvCameraManager.ReleaseCapture(XvCameraStreamType.ARCameraStream, m.rgbOwner);
-        internal bool IsStarting => startRoutine != null;
+        internal bool IsStarting => startRoutine != null || (session != null && session.PollRgb && !session.NativeStarted);
         // Delivery metadata for consumers that must not count the cached render-frame
         // dispatch as a new detection. Sequence is local to this native session;
         // age measures managed delivery time, not a sensor exposure timestamp.
@@ -129,11 +148,14 @@ namespace Singray.Foundation
         {
             RetireCompletedSession();
             if (!IsDetection || session == null) return;
+            if (session.PollRgb && !session.Cancelled && session.Failure == null)
+                UpdateRgbDetector(session);
             if (session.Failure != null)
             {
                 Debug.LogWarning("[TAG-LIFE] detector failed: " + session.Failure);
                 StopTagDetector(); return;
             }
+            if (session.PollRgb && !session.NativeStarted) return;
             TagDetection[] frame; double age; long frames;
             lock (session.FrameLock)
             { age = Clock() - session.ReceivedAt; frame = age <= 2.0 ? session.Latest : null; frames = session.Frames; }
@@ -148,6 +170,45 @@ namespace Singray.Foundation
                 nextLog = Time.unscaledTime + 5f;
             }
         }
+        private static void UpdateRgbDetector(Session s)
+        {
+            float now = Time.realtimeSinceStartup;
+            if (!s.NativeStarted && now >= s.StartDeadline)
+            {
+                s.Failure = "RGB frame timeout before AprilTag start.";
+                return;
+            }
+            if (!s.HasFreshPair || s.PreviousRgbTime == s.LastReadTime || now < s.NextPoll) return;
+
+            try
+            {
+                if (!readyNative()) return;
+                // All owners use the same session. Poll once per new camera frame, at most 20 Hz.
+                s.LastReadTime = s.PreviousRgbTime;
+                s.NextPoll = now + 0.05f;
+                if (!s.NativeStarted)
+                {
+                    Debug.Log($"[TAG-LIFE] RGB ready {s.RgbWidth}x{s.RgbHeight} timestamp={s.LastReadTime:F6} path=poll");
+                    int result = API.xslam_start_rgb_detect_tags(s.Family, s.Size);
+                    s.NativeStarted = true;
+                    Debug.Log($"[TAG-LIFE] RGB polling start returned {result}; waiting for results.");
+                    return;
+                }
+
+                int count = API.xslam_get_rgb_detect_tags(ref s.RgbTags, 64);
+                if (count < 0 || count > 64)
+                {
+                    s.Failure = "Invalid RGB AprilTag result count: " + count;
+                    return;
+                }
+                Publish(s, XvAprilTag.ConvertTags(s.RgbTags, count));
+            }
+            catch (Exception error)
+            {
+                s.Failure = "RGB AprilTag polling failed: " + error.Message;
+            }
+        }
+
         private static void RetireCompletedSession()
         {
             if (activeSession != null && activeSession.Cancelled && activeSession.Complete && activeSession.Owners.Count == 0)
@@ -207,16 +268,28 @@ namespace Singray.Foundation
                 if (first)
                 {
                     var started = session;
-                    started.NativeStarted = true;
                     if (currentRecognizerMode == RecognizerMode.FishEye_Apriltag)
                     {
+                        started.NativeStarted = true;
                         started.Worker = new Thread(() => RunFish(started)) { IsBackground = true, Name = "SDK TagRecognition" };
                         started.Worker.Start();
                     }
-                    else startRgbNative(started.Family, started.Size, rgbCallback);
+                    else if (started.Mode == RecognizerMode.RGB_Apriltag && !Application.isEditor)
+                    {
+                        // AcquireCapture queues a delayed stop/start. Register the native detector only
+                        // after two successive frames prove the new RGB stream is running.
+                        started.PollRgb = true;
+                        started.StartDeadline = Time.realtimeSinceStartup + 10f;
+                        XvCameraManager.onARCameraStreamFrameArrived.AddListener(started.ObserveRgb);
+                    }
+                    else
+                    {
+                        started.NativeStarted = true;
+                        startRgbNative(started.Family, started.Size, rgbCallback);
+                    }
                 }
                 IsDetection = true;
-                Debug.Log($"[TAG-LIFE] started mode={currentRecognizerMode} owners={session.Owners.Count}");
+                Debug.Log($"[TAG-LIFE] {(session.NativeStarted ? "started" : "waiting for RGB")} mode={currentRecognizerMode} owners={session.Owners.Count}");
             }
             finally
             {
@@ -240,6 +313,11 @@ namespace Singray.Foundation
                     if (stopped.Owners.Count == 0)
                     {
                         stopped.Cancelled = true;
+                        if (stopped.PollRgb)
+                        {
+                            XvCameraManager.onARCameraStreamFrameArrived.RemoveListener(stopped.ObserveRgb);
+                            stopped.RgbTags = default;
+                        }
                         lock (stopped.FrameLock) stopped.Latest = null;
                         if (stopped.Mode != RecognizerMode.FishEye_Apriltag)
                         {
@@ -290,7 +368,7 @@ namespace Singray.Foundation
         private static void OnDetecterTags(IntPtr pointer, int count)
         {
             var s = activeSession;
-            if (s == null || s.Cancelled || s.Mode == RecognizerMode.FishEye_Apriltag) return;
+            if (s == null || s.Cancelled || s.Mode == RecognizerMode.FishEye_Apriltag || s.PollRgb) return;
             try
             {
                 if (count < 0 || count > 64 || (count > 0 && pointer == IntPtr.Zero)) return;
