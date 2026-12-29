@@ -65,13 +65,17 @@ namespace Singray.Engine
             XvXRLog.LogEnable = logEnable;
             MyDebugTool.logEnable = logEnable;
             //AndroidConnection.setHomeKeyEnable(backHome);
-            transform.Find("Head").localRotation = Quaternion.identity;
-            transform.Find("Head").localPosition = Vector3.zero;
-
-            transform.Find("Head/XvXRCamera").localRotation = Quaternion.identity;
-            transform.Find("Head/XvXRCamera").localPosition = Vector3.zero;
-
+            ResetPose(transform.Find("Head"));
+            ResetPose(transform.Find("Head/XvXRCamera"));
         }
+
+        private static void ResetPose(Transform node)
+        {
+            if (node == null) return;
+            node.localRotation = Quaternion.identity;
+            node.localPosition = Vector3.zero;
+        }
+
         void OnEnable()
         {
             isFocus = false;
@@ -87,7 +91,7 @@ namespace Singray.Engine
             return;
 #endif
            
-            Invoke("getConfig", 0.5f);
+            initialConfigTime = Time.realtimeSinceStartup + 0.5f;
 
         }
         public static event Action OnBeforeQuit;
@@ -117,6 +121,9 @@ namespace Singray.Engine
 #endif
             if (API.xslam_ready())
             {
+                if (!initialConfigApplied && Time.realtimeSinceStartup >= initialConfigTime)
+                    initialConfigApplied = TryApplyInitialConfig();
+
                 if (needStartGesture)
                 {
                     if (!isStartGesture)
@@ -183,17 +190,38 @@ namespace Singray.Engine
             AndroidConnection.startCustomPackage("com.xv.launcher");
             Application.Quit();
         }
-        private void getConfig()
+        private float initialConfigTime;
+        private bool statusCallbackRegistered;
+        private bool initialConfigApplied;
+
+        // Called only from Update after xslam_ready. No delayed calls survive a disabled manager.
+        private bool TryApplyInitialConfig()
         {
-            int ipdVal = API.xslam_get_glass_ipd2();
-            if (ipdVal != 65000)
+            if (!statusCallbackRegistered)
             {
-                XvXRAndroidDevice.updateCalibra((float)(ipdVal / 10000.0));
-                XvXRManager.SDK.GetDevice().setFedDis((float)(ipdVal / 10000.0));
-                XvXREye.EDI = 0;
+                API.xslam_set_device_status_callback(OnDeviceStatusCallback);
+                statusCallbackRegistered = true;
             }
 
-            API.xslam_set_device_status_callback(OnDeviceStatusCallback);
+            var device = XvXRManager.CurrentDevice;
+            if (device == null || !device.isReadFed || !XvXREye.ValidDisplay(device.GetFed()))
+                return false;
+
+            int ipdVal = API.xslam_get_glass_ipd2();
+            if (ipdVal <= 0 || ipdVal == 65000) return true;
+
+            float baselineCm = (float)(ipdVal / 10000.0);
+            try
+            {
+                XvXRAndroidDevice.updateCalibra(baselineCm);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                Debug.LogWarning("Native IPD calibration is unavailable in this renderer.");
+            }
+            device.setFedDis(baselineCm);
+            XvXREye.EDI = 0;
+            return true;
         }
 
 
@@ -201,6 +229,7 @@ namespace Singray.Engine
         [MonoPInvokeCallback(typeof(API.device_status_callback_ex))]
         public static void OnDeviceStatusCallback(API.deviceStatus_package devicesStatus)
         {
+            if (devicesStatus.status == null || devicesStatus.status.Length == 0) return;
             Debug.LogError("devicesStatus.status === " + devicesStatus.status[0]);
 
         }
@@ -214,8 +243,10 @@ namespace Singray.Engine
 
         public void onDeviceConnectChanged(bool isConnected)
         {
-            Singray.Engine.XvXRManager.SDK.GetDevice().isConnected = isConnected;
-            Singray.Engine.XvXRManager.SDK.GetDevice().isReadFed = false;
+            var device = XvXRManager.SDK.GetDevice();
+            if (device == null) return;
+            device.isConnected = isConnected;
+            device.isReadFed = false;
         }
 
 

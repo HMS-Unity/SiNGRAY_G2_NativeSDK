@@ -59,7 +59,7 @@ namespace Singray.Engine
             XvXREye[] eyes = Eyes;
             foreach (XvXREye eye in eyes)
             {
-                eye.UpdateStereoValues();
+                if (eye != null) eye.UpdateStereoValues();
             }
         }
 
@@ -120,23 +120,28 @@ namespace Singray.Engine
         void OnPreCull()
         {
             
+            if (camera == null) camera = GetComponent<Camera>();
+            if (camera == null) return;
             foreach (XvXREye eye in Eyes)
             {
+                if (eye == null || !eye.isActiveAndEnabled) continue;
+                var eyeCamera = eye.camera != null ? eye.camera : eye.GetComponent<Camera>();
+                if (eyeCamera == null) continue;
                 if (isVrMode)
                 {
-                    eye.camera.enabled = true;
+                    eyeCamera.enabled = true;
                     eye.SetupStereo();
                 }
                 else
                 {
                     if(eye.eye == XvXRManager.Eye.Left)
                     {
-                        eye.camera.enabled = true;
+                        eyeCamera.enabled = true;
                         eye.CloseVrMode();
                     }
                     else
                     {
-                        eye.camera.enabled = false;
+                        eyeCamera.enabled = false;
                     }
                    
                 }
@@ -160,7 +165,7 @@ namespace Singray.Engine
         {
             while (true)
             {
-                if (renderedStereo)
+                if (renderedStereo && camera != null)
                 {
                     camera.enabled = true;
                     renderedStereo = false;

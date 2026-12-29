@@ -45,28 +45,30 @@ namespace Singray.Engine
             {  // Only one update per frame, please.
                 return;
             }
+            var manager = XvXRManager.SDK;
+            if (manager == null || manager.GetDevice() == null) return;
             updated = true;
-            XvXRManager.SDK.UpdateState();
+            manager.UpdateState();
             //HeadPose is updated in UpdateState()
-            if (trackRotation && XvXRManager.SDK.IsVRMode)
+            if (trackRotation && manager.IsVRMode)
             {
-                var rot = XvXRManager.SDK.HeadPose.Orientation;
+                var rot = manager.HeadPose.Orientation;
 
-                transform.localRotation = rot * XvXRManager.SDK.ZeroQuaternion;
+                transform.localRotation = rot * manager.ZeroQuaternion;
 
 
             }
 
             if (trackPosition)
             {
-                Vector3 pos = XvXRManager.SDK.HeadPose.Position;
+                Vector3 pos = manager.HeadPose.Position;
 
                 transform.localPosition = pos + positionOrigin;
 
             }
 
             XvXRAndroidDevice androidDevice =
-                XvXRManager.SDK.GetDevice() as XvXRAndroidDevice;
+                manager.GetDevice() as XvXRAndroidDevice;
             if (androidDevice != null)
             {
                 androidDevice.CaptureRenderSourcePose();

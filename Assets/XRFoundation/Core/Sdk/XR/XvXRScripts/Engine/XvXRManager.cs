@@ -37,6 +37,7 @@ public class XvXRManager : MonoBehaviour {
 	private static XvXRStereoController currentController;
 
 	private static XvXRBaseDevice device;
+	internal static XvXRBaseDevice CurrentDevice => device;
 
   
 
@@ -108,6 +109,7 @@ public class XvXRManager : MonoBehaviour {
 		/// </summary>
 		internal void onSdkConfigParamterChange()
         {
+			if (device == null) return;
 			//get the params from java sdk
 			float[] configParams = device.GetXvXROpticalParameter();
             if (configParams != null&&configParams.Length>=14)
@@ -209,20 +211,27 @@ public class XvXRManager : MonoBehaviour {
 	private float stereoScreenScale = 1;
 	
 
+	internal static bool HasStereoPair(RenderTexture[] screens)
+	{
+		return screens != null && screens.Length >= 2 && screens[0] != null && screens[1] != null;
+	}
+
 	public RenderTexture[] StereoScreen {
 		get {
 				
 				// Don't need it except for distortion correction.
-			if (distortionCorrection == DistortionCorrectionMethod.None) {
+			if (device == null || distortionCorrection == DistortionCorrectionMethod.None) {
 				return null;
 			}
 				
-				if (stereoScreen == null) {
+				if (!HasStereoPair(stereoScreen)) {
 					// Create on demand.
 					//XvXRLog.InternalXvXRLog("getStereoScreen .");
-					stereoScreen = device.CreateStereoScreen();  // Note: uses set{}
+					var screens = device.CreateStereoScreen();
+					if (!HasStereoPair(screens)) return null;
+					stereoScreen = screens;
 
-					if (device != null && stereoScreen !=null)
+					if (device != null)
 					{
 					    if( Singray.Engine.XvXRManager.SDK.IsSingleTexture){
 							device.SetStereoScreen(stereoScreen[0], stereoScreen[0]);
@@ -240,7 +249,7 @@ public class XvXRManager : MonoBehaviour {
 				return stereoScreen;
 		}
 		set {
-				if (value == null)
+				if (!HasStereoPair(value))
 				{
 					return;
 				}
@@ -311,7 +320,7 @@ public class XvXRManager : MonoBehaviour {
 	private bool updated = false;
 
 	public void UpdateState() {
-      if (!updated) {
+		if (!updated && device != null) {
 			updated = true;
          //   XvXRLog.InternalXvXRLog("UpdateState vrmanager");
 			device.UpdateState();
@@ -339,6 +348,7 @@ public class XvXRManager : MonoBehaviour {
 
 			
 			device = XvXRBaseDevice.GetDevice();
+			if (device == null) return;
 
 			//if (device.GetDeviceState() == false)
 			//{
@@ -365,6 +375,7 @@ public class XvXRManager : MonoBehaviour {
     public static float zeroy = 0.0f;
 
     public void ReCenter() {
+        if (device == null) return;
         zeroy = -XvXRManager.SDK.HeadPose.Orientation.eulerAngles.y;
     }
     void Update() {
@@ -372,6 +383,7 @@ public class XvXRManager : MonoBehaviour {
 			{
 				XvXRLog.InternalXvXRLog("~~~~~~~~~~~~~~~~~~~~~~~~Update(),InitDevice()");
 				InitDevice();
+				if (device == null) return;
 			}
 
 			if (Input.GetKeyDown(KeyCode.Escape))
@@ -430,11 +442,11 @@ public class XvXRManager : MonoBehaviour {
 			updated = false;
 				if (XvXRSdkConfig.XvXR_PLATFORM == XvXRSdkConfig.PLATFORM.XvXR_UNITY_ANDROID && !IsUseUserPose)
 				{
-					((XvXRAndroidDevice)GetDevice()).ChangeStatus();
+					if (device is XvXRAndroidDevice androidDevice) androidDevice.ChangeStatus();
 				}
 				else if (XvXRSdkConfig.XvXR_PLATFORM == XvXRSdkConfig.PLATFORM.XvXR_UNITY_EDITOR)
 				{
-					((XvXRUnityEditorDevice)GetDevice()).ChangeStatus();
+					if (device is XvXRUnityEditorDevice editorDevice) editorDevice.ChangeStatus();
 				}
            // XvXRLog.InternalXvXRLog("vrmanager endofframe");
 		}
@@ -472,8 +484,9 @@ public class XvXRManager : MonoBehaviour {
 		
 			XvXRLog.LogInfo("EnterVrMode");
 			isVrMode = true;
-			Controler.OpenVrMode();
-			device.OpenVrRender();
+			var controller = Controler;
+			if (controller != null) controller.OpenVrMode();
+			device?.OpenVrRender();
 			OnVrModeChangeDelegate?.Invoke(true);
 	}
 	public void LeaveVrMode()
@@ -481,8 +494,9 @@ public class XvXRManager : MonoBehaviour {
 			
 			XvXRLog.LogInfo("LeaveVrMode");
 			isVrMode = false;
-			Controler.CloseVrMode();
-			device.CloseVrRender();
+			var controller = Controler;
+			if (controller != null) controller.CloseVrMode();
+			device?.CloseVrRender();
 			OnVrModeChangeDelegate?.Invoke(false);
 		}
 		double lastChangeTime = 0;
@@ -525,22 +539,22 @@ public class XvXRManager : MonoBehaviour {
 		void OnApplicationQuit()
 		{
 			XvXRLog.InternalXvXRLog("OnApplicationQuit");
-			device.OnApplicationQuit();
+			device?.OnApplicationQuit();
 		}
 
 		public static void SetUpdateTexture(float sumDis, int tCount)
 		{
-			device.UpdateTexture(sumDis, tCount);
+			device?.UpdateTexture(sumDis, tCount);
 		}
 
 		public static RenderTexture GetTexture(bool IsLeftEye)
 		{
-			return device.GetTexture(IsLeftEye);
+			return device?.GetTexture(IsLeftEye);
 		}
 
         internal static RenderTexture GetDepthTexture(RenderTexture colorRenderTexture)
         {
-            return device.GetDepthTexture(colorRenderTexture);
+            return device?.GetDepthTexture(colorRenderTexture);
         }
 
         public bool IsSingleTexture = false;

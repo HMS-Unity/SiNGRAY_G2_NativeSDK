@@ -247,12 +247,12 @@ namespace Singray.Engine
             float far = 1000f;
 
 
-            if (obj != null)
+            if (obj != null && obj.TryGetComponent<Camera>(out var sourceCamera))
             {
-                near = obj.GetComponent<Camera>().nearClipPlane;
-                far = obj.GetComponent<Camera>().farClipPlane;
+                near = sourceCamera.nearClipPlane;
+                far = sourceCamera.farClipPlane;
             }
-            if (isReadFed)
+            if (isReadFed && XvXREye.ValidDisplay(fed))
             {
                 left_intrinsic = new double[6] { fed.calibrations[0].intrinsic.K[0], fed.calibrations[0].intrinsic.K[1], fed.calibrations[0].intrinsic.K[2], fed.calibrations[0].intrinsic.K[3], fed.calibrations[0].intrinsic.K[9], fed.calibrations[0].intrinsic.K[10] };
 

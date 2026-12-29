@@ -66,6 +66,7 @@ namespace Singray.Engine
         private void getModeList()
         {
             camera = GetComponent<Camera>();
+            if (camera == null) return;
             camera.backgroundColor = new Color(0F, 0F, 0F, 1F);
             camera.clearFlags = CameraClearFlags.Skybox;
             UnityEngine.Object[] mRenderObject;
@@ -81,6 +82,7 @@ namespace Singray.Engine
             for (int i = 0; i < mRenderObject.Length; i++)
             {
                 GameObject tGO = GameObject.Find(mRenderObject[i].name);
+                if (tGO == null) continue;
                 Vector3 tV3 = tGO.transform.position;
 
                 bool IsOverlay = false;
@@ -103,6 +105,7 @@ namespace Singray.Engine
                 for (int i = 0; i < mCanvasRenderObject.Length; i++)
                 {
                     GameObject tGO = GameObject.Find(mCanvasRenderObject[i].name);
+                    if (tGO == null) continue;
                     Vector3 tV3 = tGO.transform.position;
 
                     bool IsOverlay = false;
@@ -228,7 +231,7 @@ namespace Singray.Engine
 
         private void LateUpdate()
         {
-            if (XvXRSdkConfig.UseDepth)
+            if (XvXRSdkConfig.UseDepth && !waitingForDisplay && camera != null)
             {
                 RenderDepthOutput();
             }
@@ -382,44 +385,71 @@ namespace Singray.Engine
             this.gameObject.SetActive(false);
             return;
 #endif
-            var ctlr = Controller;
-            if (ctlr == null)
-            {
-                XvXRLog.InternalXvXRLog("vreye must be child of a stereocontroller.");
-                enabled = false;
-            }
-            //XvXRLog.LogError("this game object name is :" + this.gameObject.name);
-
-
-            monoCamera = Controller.GetComponent<Camera>();
-
             UpdateStereoValues();
-
         }
 
+        private bool waitingForDisplay;
+        private static float nextCalibrationAttempt;
 
-        //void OnPreCull()
-        //{
-        //    SetupStereo();
-        //}
-
-        /// <summary>
-        /// Read display calibration from the glasses and update intrinsics and extrinsics for both Unity cameras
-        /// Called by Camera.onPreCull and Start() to run custom code before camera culling
-        /// </summary>
-        public void UpdateStereoValues()//Original VR implementation
+        private static bool Finite(double[] values, int length)
         {
-#if UNITY_EDITOR_WIN
-            // return;
-#endif
-            if (XvXRSdkConfig.XvXR_PLATFORM == XvXRSdkConfig.PLATFORM.XvXR_UNITY_EDITOR || XvXRSdkConfig.XvXR_PLATFORM == XvXRSdkConfig.PLATFORM.XvXR_UNITY_IOS)
+            if (values == null || values.Length < length) return false;
+            for (int i = 0; i < length; ++i)
+                if (double.IsNaN(values[i]) || double.IsInfinity(values[i])) return false;
+            return true;
+        }
+
+        internal static bool ValidDisplay(API.stereo_pdm_calibration data)
+        {
+            if (data.calibrations == null || data.calibrations.Length < 2) return false;
+            for (int i = 0; i < 2; ++i)
             {
-                camera = GetComponent<Camera>();
-                monoCamera = Controller.GetComponent<Camera>();
+                var value = data.calibrations[i];
+                var k = value.intrinsic.K;
+                if (!Finite(k, 11) || k[0] <= 0 || k[1] <= 0 || k[9] < 1 || k[10] < 1 ||
+                    !Finite(value.extrinsic.rotation, 9) || !Finite(value.extrinsic.translation, 3))
+                    return false;
+            }
+            return true;
+        }
+
+        private void WaitForDisplay(string reason)
+        {
+            // The controller enables each eye again before every cull.
+            if (camera != null) camera.enabled = false;
+            if (waitingForDisplay) return;
+            waitingForDisplay = true;
+            XvXRLog.LogInfo("[XR-BOOT] " + eye + " waiting for " + reason);
+        }
+
+        private void ResumeDisplay()
+        {
+            if (!waitingForDisplay) return;
+            waitingForDisplay = false;
+            camera.enabled = true;
+            XvXRLog.LogInfo("[XR-BOOT] " + eye + " ready");
+        }
+
+        /// <summary>Apply the display calibration before culling each eye.</summary>
+        public void UpdateStereoValues()
+        {
+            if (camera == null) camera = GetComponent<Camera>();
+            var controller = Controller;
+            if (controller == null || camera == null)
+            {
+                WaitForDisplay("stereo controller or eye camera");
+                return;
+            }
+            if (monoCamera == null) monoCamera = controller.GetComponent<Camera>();
+            if (monoCamera == null)
+            {
+                WaitForDisplay("parent camera");
+                return;
             }
 
             if (closeVrMode)
             {
+                ResumeDisplay();
                 camera.CopyFrom(monoCamera);
                 camera.targetTexture = null;
 
@@ -427,59 +457,52 @@ namespace Singray.Engine
             else
             {
 
-                if (XvXRManager.SDK.GetDevice() == null)
+                var manager = XvXRManager.SDK;
+                var device = manager != null ? manager.GetDevice() : null;
+                if (device == null)
                 {
-                    XvXRLog.LogInfo("XvXRManager.SDK.GetDevice()==null");
+                    WaitForDisplay("device");
+                    return;
                 }
 
-                if (XvXRManager.SDK.GetDevice().isConnected && XvXRSdkConfig.XvXR_PLATFORM == XvXRSdkConfig.PLATFORM.XvXR_UNITY_ANDROID)
+                bool android = XvXRSdkConfig.XvXR_PLATFORM == XvXRSdkConfig.PLATFORM.XvXR_UNITY_ANDROID;
+                bool editor = XvXRSdkConfig.XvXR_PLATFORM == XvXRSdkConfig.PLATFORM.XvXR_UNITY_EDITOR;
+                bool corrected = manager.DistortionCorrection != XvXRManager.DistortionCorrectionMethod.None;
+                bool calibrated = device.isReadFed && ValidDisplay(device.GetFed());
+                if ((android || editor) && device.isConnected && !calibrated &&
+                    Time.realtimeSinceStartup >= nextCalibrationAttempt)
                 {
-
-
-                    API.stereo_pdm_calibration fed_ = default(API.stereo_pdm_calibration);
-
-                    //     XvXRLog.InternalXvXRLog("camera is :" + (camera == null) + ",monocamera is:" + (monoCamera == null));
-                    if (XvXRManager.SDK.GetDevice().isReadFed == false)
+                    // Both eyes share a single calibration. Retry on a later cull, never in a loop.
+                    nextCalibrationAttempt = Time.realtimeSinceStartup + 0.25f;
+                    API.stereo_pdm_calibration data = default;
+                    bool read = android ? XvXRAndroidDevice.readStereoDisplayCalibration(ref data)
+                                        : XvXRUnityEditorDevice.ReadStereoDisplayCalibration(ref data);
+                    if (read && ValidDisplay(data))
                     {
-                        //Read the display calibration parameter fed from the glasses; ComputeEyesFromProfile() uses it to calculate projection matrices
-                        if (XvXRAndroidDevice.readStereoDisplayCalibration(ref fed_))
-                        {
-                            XvXRLog.LogInfo("readStereoDisplayCalibration:" + fed_);
-                            XvXRManager.SDK.GetDevice().SetFed(fed_);
-                            XvXRManager.SDK.GetDevice().isReadFed = true;
-                            // Update parameters and send the calculated projection matrices to the Android Java library
-                            XvXRManager.SDK.GetDevice().UpdateScreenData();
-                        }
-                        else
-                        {
-                            XvXRLog.LogInfo("readStereoDisplayCalibration faild");
-                        }
-                    }
-                }
-                else if (XvXRManager.SDK.GetDevice().isConnected && XvXRSdkConfig.XvXR_PLATFORM == XvXRSdkConfig.PLATFORM.XvXR_UNITY_EDITOR)
-                {
-
-                    API.stereo_pdm_calibration fed_ = default(API.stereo_pdm_calibration);
-
-                    if (XvXRManager.SDK.GetDevice().isReadFed == false)
-                    {
-
-                        if (XvXRUnityEditorDevice.ReadStereoDisplayCalibration(ref fed_))
-                        {
-                            XvXRLog.LogInfo("ReadStereoDisplayCalibration:" + fed_);
-                            XvXRManager.SDK.GetDevice().SetFed(fed_);
-                            XvXRManager.SDK.GetDevice().isReadFed = true;
-                            XvXRManager.SDK.GetDevice().UpdateScreenData();
-                        }
-                        else
-                        {
-                            XvXRLog.LogInfo("ReadStereoDisplayCalibration faild");
-                        }
+                        device.SetFed(data);
+                        device.isReadFed = true;
+                        device.UpdateScreenData();
+                        calibrated = true;
+                        XvXRLog.LogInfo("[XR-BOOT] Display calibration ready");
                     }
                 }
 
-                Matrix4x4 proj = XvXRManager.SDK.Projection(eye);
+                if (android && corrected && (!device.isConnected || !calibrated))
+                {
+                    WaitForDisplay("display calibration");
+                    return;
+                }
 
+                RenderTexture[] screens = corrected ? manager.StereoScreen : null;
+                if (corrected && !editor && (!XvXRManager.HasStereoPair(screens) ||
+                    !screens[0].IsCreated() || !screens[1].IsCreated()))
+                {
+                    WaitForDisplay("stereo textures");
+                    return;
+                }
+
+                ResumeDisplay();
+                Matrix4x4 proj = manager.Projection(eye);
 
                 camera.CopyFrom(monoCamera);
 
@@ -497,13 +520,13 @@ namespace Singray.Engine
 
 
 
-                API.stereo_pdm_calibration fed = XvXRManager.SDK.GetDevice().GetFed();
+                API.stereo_pdm_calibration fed = device.GetFed();
 
                 //Apply glasses calibration data in left-eye/right-eye order
                 if (eye == XvXRManager.Eye.Left)
                 {
 
-                    if (XvXRManager.SDK.GetDevice().isReadFed)
+                    if (calibrated)
                     {
                         _T = new double[3] { fed.calibrations[0].extrinsic.translation[0], -fed.calibrations[0].extrinsic.translation[1], fed.calibrations[0].extrinsic.translation[2] };
                         //Convert the left-eye calibration rotation matrix to Euler angles
@@ -536,7 +559,7 @@ namespace Singray.Engine
                 else if (eye == XvXRManager.Eye.Right)
                 {
 
-                    if (XvXRManager.SDK.GetDevice().isReadFed)
+                    if (calibrated)
                     {
                         //Right-eye camera
                         _T = new double[3] { fed.calibrations[1].extrinsic.translation[0], -fed.calibrations[1].extrinsic.translation[1], fed.calibrations[1].extrinsic.translation[2] };
@@ -585,13 +608,14 @@ namespace Singray.Engine
 
                     camera.targetTexture = monoCamera.targetTexture;
                     //camera.rect = rect;
-                    camera.targetTexture = (eye == XvXRManager.Eye.Left ? XvXRManager.SDK.StereoScreen[0] : XvXRManager.SDK.StereoScreen[1]);
+                    if (screens != null && screens.Length >= 2)
+                        camera.targetTexture = screens[eye == XvXRManager.Eye.Left ? 0 : 1];
 
                 }
                 else
                 {
 
-                    if (XvXRManager.DistortionCorrectionMethod.None == XvXRManager.SDK.DistortionCorrection || XvXRSdkConfig.XvXR_PLATFORM == XvXRSdkConfig.PLATFORM.XvXR_UNITY_EDITOR)
+                    if (!corrected || editor)
                     {
 
 
@@ -616,7 +640,7 @@ namespace Singray.Engine
                     }
                     else
                     {
-                        RenderTexture colorRT = (eye == XvXRManager.Eye.Left ? XvXRManager.SDK.StereoScreen[0] : XvXRManager.SDK.StereoScreen[1]);
+                        RenderTexture colorRT = screens[eye == XvXRManager.Eye.Left ? 0 : 1];
                         ConfigureDepthOutput(colorRT);
                       
 
@@ -696,7 +720,11 @@ namespace Singray.Engine
             //XvXRManager.setTexture();
 
             //camera.targetTexture = (eye == XvXRManager.Eye.Left ? XvXRManager.SDK.StereoScreen[0] : XvXRManager.SDK.StereoScreen[1]);
-            bool isLeft = eye == XvXRManager.Eye.Left ? true : false;
+            if (waitingForDisplay || closeVrMode || camera == null) return;
+            var manager = XvXRManager.SDK;
+            var device = manager != null ? manager.GetDevice() : null;
+            if (device == null) return;
+            bool isLeft = eye == XvXRManager.Eye.Left;
 
             RenderTexture colorRT = XvXRManager.GetTexture(isLeft);
             ConfigureDepthOutput(colorRT);
@@ -711,6 +739,7 @@ namespace Singray.Engine
                 {
                     for (int i = 0; i < mTransformsListAnchor.Count; i++)
                     {
+                        if (mTransformsListAnchor[i] == null) continue;
                         Vector3 dir = (mTransformsListAnchor[i].position - this.transform.position).normalized;
                         float dot = Vector3.Dot(this.transform.forward, dir);
                         //float dotX = Vector2.Dot(new Vector2(this.transform.forward.x, this.transform.forward.z), new Vector2(dir.x, dir.z));
@@ -738,6 +767,7 @@ namespace Singray.Engine
                 {
                     for (int i = 0; i < mTransformsList.Count; i++)
                     {
+                        if (mTransformsList[i] == null) continue;
                         Vector3 dir = (mTransformsList[i].position - this.transform.position).normalized;
                         float dot = Vector3.Dot(this.transform.forward, dir);
                         //float dotX = Vector2.Dot(new Vector2(this.transform.forward.x, this.transform.forward.z), new Vector2(dir.x, dir.z));
@@ -763,10 +793,10 @@ namespace Singray.Engine
                 }
                 XvXRManager.SetUpdateTexture(sumDis, tCount);
             }
-            if (EDI < 2)
+            if (EDI < 2 && ValidDisplay(device.GetFed()))
             {
                 //Debug.LogError("set localPosition:" + transform.localPosition[0] + transform.localPosition[1] + transform.localPosition[2]);
-                API.stereo_pdm_calibration fed = XvXRManager.SDK.GetDevice().GetFed();
+                API.stereo_pdm_calibration fed = device.GetFed();
                 //double oldDis = (fed.calibrations[1].extrinsic.translation[0] - fed.calibrations[0].extrinsic.translation[0] - EyeDistance) / 2.0;
                 //double leftT = fed.calibrations[0].extrinsic.translation[0] - oldDis;
                 //double ringhtT = fed.calibrations[1].extrinsic.translation[0] + oldDis;
