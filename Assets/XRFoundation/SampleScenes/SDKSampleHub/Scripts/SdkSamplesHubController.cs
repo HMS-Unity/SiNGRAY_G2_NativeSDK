@@ -3,6 +3,7 @@ using Microsoft.MixedReality.Toolkit.UI;
 using Microsoft.MixedReality.Toolkit.Utilities.Solvers;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Events;
 
 namespace Singray.Foundation.SampleScenes
 {
@@ -27,15 +28,22 @@ namespace Singray.Foundation.SampleScenes
         [SerializeField] private ButtonConfigHelper recordButtonConfig;
         [SerializeField] private ButtonConfigHelper streamButtonConfig;
         private XvRTSPStreamerManager streamManager;
+        private Coroutine streamingPreparation;
+        private ButtonConfigHelper catalogStreamButton;
+        private int lastStreamToggleFrame = -1;
+        private bool suspended;
         private Coroutine recordingPreparation;
         private bool savingRecording;
 
         private Coroutine transitionRoutine;
+        private bool shuttingDownSample;
+        private bool restoreNavigation;
         private GameObject activeSampleModule;
 
         private void Awake()
         {
             SetupRecordingButton();
+            SetupCatalogStreaming();
             // The recorder belongs to the hub, not to an individual sample. Create it
             // before any sample module opens so it cannot bind to a temporary sensor
             // camera that will be destroyed during navigation.
@@ -155,34 +163,43 @@ namespace Singray.Foundation.SampleScenes
         private void EnsureStreamer()
         {
             if (streamManager != null) return;
+            if (!EnsureMediaRecorder())
+                throw new System.InvalidOperationException("The hub MR capture source is unavailable.");
+            var capture = mediaRecorderManager.XvMRVideoCaptureManager;
+            if (capture == null || (sampleRuntimeRoot != null && capture.transform.IsChildOf(sampleRuntimeRoot)))
+                throw new System.InvalidOperationException("RTSP requires a persistent hub camera.");
             // Own the streamer at hub level so sample navigation cannot destroy it.
             GameObject streamerObject = new GameObject("SDK Hub RTSP Streamer");
             streamerObject.transform.SetParent(transform, false);
+            // Keep codec/GL/output initialization dormant until the user requests streaming.
+            streamerObject.SetActive(false);
             streamManager = streamerObject.AddComponent<XvRTSPStreamerManager>();
             streamManager.autoStreaming = false;
+            streamManager.UseCapture(capture);
         }
 
         public void ToggleRtspStreaming()
         {
+            if (!isActiveAndEnabled || suspended || transitionRoutine != null || lastStreamToggleFrame == Time.frameCount) return;
+            lastStreamToggleFrame = Time.frameCount;
             if (Application.platform != RuntimePlatform.Android)
             {
                 SetStatus("RTSP streaming requires an Android device");
                 return;
             }
-            EnsureStreamer();
             try
             {
-                if (streamManager.IsStreeaming)
+                EnsureStreamer();
+                if (streamingPreparation != null || streamManager.IsStreeaming)
                 {
-                    streamManager.StopRtspStreaming();
-                    ReleaseUnusedCapture();
+                    StopHubStreaming();
                     SetStatus("RTSP streaming stopped");
                 }
                 else
                 {
-                    streamManager.XvMRVideoCaptureManager.CaptureType = CaptureType.MR;
-                    streamManager.StartRtspStreaming();
-                    SetStatus("RTSP streaming started: rtsp://<device-ip>:8554/stream/");
+                    streamManager.gameObject.SetActive(true);
+                    streamingPreparation = StartCoroutine(PrepareStreaming());
+                    SetStatus("Preparing RTSP streaming...");
                 }
             }
             catch (System.Exception error)
@@ -190,16 +207,93 @@ namespace Singray.Foundation.SampleScenes
                 Debug.LogException(error, this);
                 SetStatus("Streaming failed. Check the device log.");
             }
-            if (streamButtonConfig != null)
-                streamButtonConfig.MainLabelText = streamManager.IsStreeaming ? "Stop Streaming" : "Start Streaming";
+            RefreshStreamLabels();
+        }
+
+        private void SetupCatalogStreaming()
+        {
+            if (categoryPanels == null) return;
+            foreach (var panel in categoryPanels)
+            {
+                if (panel == null) continue;
+                var entry = panel.transform.Find("RTSP Streaming");
+                if (entry == null) continue;
+                var button = entry.GetComponentInChildren<Interactable>(true);
+                if (button != null)
+                {
+                    // Preserve the catalog's serialized action. Older scenes may need a runtime listener.
+                    var click = button.OnClick;
+                    bool bound = false;
+                    for (int i = 0; i < click.GetPersistentEventCount(); i++)
+                    {
+                        if (click.GetPersistentTarget(i) == this &&
+                            click.GetPersistentMethodName(i) == nameof(ToggleRtspStreaming) &&
+                            click.GetPersistentListenerState(i) != UnityEventCallState.Off)
+                        {
+                            bound = true;
+                            break;
+                        }
+                    }
+                    if (!bound) click.AddListener(ToggleRtspStreaming);
+                    Singray.UI.MrtkClickGate.Install(button);
+                }
+                catalogStreamButton = entry.GetComponentInChildren<ButtonConfigHelper>(true);
+                break;
+            }
+            RefreshStreamLabels();
+        }
+
+        private void RefreshStreamLabels()
+        {
+            bool active = streamingPreparation != null || (streamManager != null && streamManager.IsStreeaming);
+            if (streamButtonConfig != null) streamButtonConfig.MainLabelText = active ? "Stop Streaming" : "Start Streaming";
+            if (catalogStreamButton != null) catalogStreamButton.MainLabelText = active ? "Stop RTSP" : "Start RTSP";
+        }
+
+        private IEnumerator PrepareStreaming()
+        {
+            // Defer the acquisition until the caller has stored the cancellation handle.
+            yield return null;
+            bool requested = false;
+            try
+            {
+                streamManager.XvMRVideoCaptureManager.CaptureType = CaptureType.MR;
+                streamManager.StartRtspStreaming();
+                requested = true;
+            }
+            catch (System.Exception error) { Debug.LogException(error, this); }
+            while (requested && streamManager != null && streamManager.IsStreeaming &&
+                   !streamManager.EncoderRunning && streamManager.StartPending)
+                yield return null;
+            streamingPreparation = null;
+            if (requested && streamManager != null && streamManager.EncoderRunning)
+            {
+                SetStatus(streamManager.Endpoint);
+            }
+            else
+            {
+                try { StopHubStreaming(); }
+                catch (System.Exception stopError) { Debug.LogException(stopError, this); }
+                SetStatus("RTSP unavailable. Check the camera and network.");
+            }
+            RefreshStreamLabels();
+        }
+
+        private void StopHubStreaming()
+        {
+            if (streamingPreparation != null) StopCoroutine(streamingPreparation);
+            streamingPreparation = null;
+            if (streamManager == null) return;
+            streamManager.StopRtspStreaming();
+            streamManager.gameObject.SetActive(false);
         }
 
         private void ReleaseUnusedCapture()
         {
+            // The recorder and RTSP hold separate leases on the same MR capture.
             if (mediaRecorderManager != null && !mediaRecorderManager.IsVideoRecording() &&
-                recordingPreparation == null && !savingRecording &&
-                (streamManager == null || !streamManager.IsStreeaming))
-                mediaRecorderManager.StopCapture(false);
+                recordingPreparation == null && !savingRecording)
+                mediaRecorderManager.StopCapture(true);
         }
 
         private void StopMrRecording()
@@ -289,7 +383,7 @@ namespace Singray.Foundation.SampleScenes
             ConfigureQuickButton(content.Find("Home"), 0f);
             ConfigureQuickButton(content.Find("Hide"), 0.115f);
             ConfigureQuickButton(recordTransform, -0.115f, -0.06f);
-            streamTransform.gameObject.SetActive(false);
+            streamTransform.gameObject.SetActive(true);
             ConfigureQuickButton(streamTransform, 0.115f, -0.06f);
             recordTransform.localScale = new Vector3(0.15f / 0.10f, 0.042f / 0.04f, 0.042f / 0.04f);
             streamTransform.localScale = recordTransform.localScale;
@@ -404,6 +498,7 @@ namespace Singray.Foundation.SampleScenes
 
             if (activeSampleModule != null)
             {
+                shuttingDownSample = true;
                 ShutdownActiveSample();
                 // Give native stop commands and event unsubscriptions one frame to
                 // complete before any referenced Unity objects are destroyed.
@@ -411,6 +506,7 @@ namespace Singray.Foundation.SampleScenes
                 activeSampleModule.SetActive(false);
                 Destroy(activeSampleModule);
                 activeSampleModule = null;
+                shuttingDownSample = false;
                 yield return null;
             }
             currentSampleId = string.Empty;
@@ -435,7 +531,34 @@ namespace Singray.Foundation.SampleScenes
                 yield break;
             }
 
-            SetStatus($"Opening {nextModuleId}...");
+            if (UsesTofOrMap(nextModuleId) && PlaneScanner.HoldsTof)
+            {
+                SetStatus("Waiting for plane scanning to stop...");
+                float deadline = Time.realtimeSinceStartup + 5f;
+                float retryAt = Time.realtimeSinceStartup + 1f;
+                PlaneScanner.RetryFailedStop();
+                while (PlaneScanner.HoldsTof && Time.realtimeSinceStartup < deadline)
+                {
+                    if (Time.realtimeSinceStartup >= retryAt)
+                    {
+                        PlaneScanner.RetryFailedStop();
+                        retryAt = float.PositiveInfinity;
+                    }
+                    yield return null;
+                }
+                if (PlaneScanner.HoldsTof)
+                {
+                    Debug.LogWarning($"[SDK Hub] Plane scanner still owns ToF. Deferred {nextModuleId}.", this);
+                    SetSampleMode(false);
+                    SetStatus("Plane scanner is still stopping. Try again shortly.");
+                    SetInteractable(true);
+                    transitionRoutine = null;
+                    yield break;
+                }
+            }
+
+            string sampleName = nextModuleId == "PlaneReconstruction" ? "Plane Detection" : nextModuleId;
+            SetStatus($"Opening {sampleName}...");
             activeSampleModule = Instantiate(sampleModulePrefabs[moduleIndex], sampleRuntimeRoot);
             activeSampleModule.name = nextModuleId + " Sample Module";
             activeSampleModule.SetActive(true);
@@ -443,13 +566,19 @@ namespace Singray.Foundation.SampleScenes
             currentSampleId = nextModuleId;
             if (activeSampleText != null)
             {
-                activeSampleText.text = nextModuleId;
+                activeSampleText.text = sampleName;
             }
 
             SetSampleMode(true);
-            SetStatus($"Running {nextModuleId}");
+            SetStatus($"Running {sampleName}");
             SetInteractable(true);
             transitionRoutine = null;
+        }
+
+        private static bool UsesTofOrMap(string id)
+        {
+            return id == "Viewer" || id == "Rgbd" || id == "TofPointCloud" ||
+                   id == "SpatialMesh" || id == "SpatialMap" || id == "PlaneReconstruction";
         }
 
         private void ShutdownActiveSample()
@@ -532,13 +661,63 @@ namespace Singray.Foundation.SampleScenes
         {
             if (statusText != null)
             {
-                statusText.text = message;
+                bool showUrl = streamManager != null && streamManager.EncoderRunning &&
+                    message == "Select a sample to begin";
+                statusText.text = showUrl ? streamManager.Endpoint : message;
             }
+        }
+
+        private void StopStreamingForLifecycle()
+        {
+            if (streamingPreparation == null && streamManager == null) return;
+            bool wasActive = streamingPreparation != null || streamManager.IsStreeaming;
+            try { StopHubStreaming(); }
+            catch (System.Exception error) { Debug.LogException(error, this); }
+            RefreshStreamLabels();
+            if (wasActive) SetStatus(streamManager != null && streamManager.IsStreeaming
+                ? "RTSP cleanup pending. Retry Stop." : "RTSP streaming stopped");
+        }
+
+        private void OnApplicationPause(bool pause)
+        {
+            suspended = pause;
+            if (pause) StopStreamingForLifecycle();
+        }
+
+        private void OnDisable()
+        {
+            StopStreamingForLifecycle();
+            if (transitionRoutine == null) return;
+            // Deactivation cancels Unity coroutines but leaves the managed handle set.
+            StopCoroutine(transitionRoutine);
+            transitionRoutine = null;
+            restoreNavigation = true;
+            if (shuttingDownSample && activeSampleModule != null)
+            {
+                Destroy(activeSampleModule);
+                activeSampleModule = null;
+            }
+            shuttingDownSample = false;
+        }
+
+        private void OnEnable()
+        {
+            if (!restoreNavigation) return;
+            restoreNavigation = false;
+            bool open = activeSampleModule != null;
+            if (!open)
+            {
+                currentSampleId = string.Empty;
+                if (activeSampleText != null) activeSampleText.text = string.Empty;
+            }
+            SetSampleMode(open);
+            SetInteractable(true);
+            SetStatus(open ? "Sample switch cancelled" : "Select a sample to begin");
         }
 
         private void OnApplicationQuit()
         {
-            if (streamManager != null) streamManager.StopRtspStreaming();
+            StopStreamingForLifecycle();
             StopMrRecording();
         }
     }

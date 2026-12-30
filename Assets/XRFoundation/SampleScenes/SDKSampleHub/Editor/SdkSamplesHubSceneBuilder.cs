@@ -66,7 +66,8 @@ namespace Singray.Foundation.SampleEditor
                 new SampleDefinition("QR Code", "QRCode"),
                 new SampleDefinition("Spatial Map", "SpatialMap"),
                 new SampleDefinition("Spatial Mesh", "SpatialMesh"),
-                new SampleDefinition("Tag Recognizer", "TagRecognizer")),
+                new SampleDefinition("Tag Recognizer", "TagRecognizer"),
+                new SampleDefinition("Plane Detection", "PlaneReconstruction")),
             new CategoryDefinition("Interaction",
                 new SampleDefinition("Keyboard", "Keyboard"),
                 new SampleDefinition("Static Gesture", "StaticGesture"),
@@ -156,12 +157,20 @@ namespace Singray.Foundation.SampleEditor
                     SampleDefinition sample = category.Samples[sampleIndex];
                     int row = sampleIndex / 3;
                     int column = sampleIndex % 3;
+                    if (sample.Scene == "SystemSetting") { row = 1; column = 0; }
                     Vector3 position = new Vector3(-0.14f + column * 0.255f, 0.035f - row * 0.105f, -0.018f);
                     Interactable sampleButton = CreateMrtkButton(panel.transform, sample.Title, sample.Title,
                         position, 0.22f, 0.078f);
                     UnityEventTools.AddStringPersistentListener(sampleButton.OnClick, controller.LoadSample, sample.Scene);
                 }
 
+                if (category.Name == "Media & System")
+                {
+                    // Shared Hub action. Do not load a second camera rig or an auto-start sample.
+                    var rtsp = CreateMrtkButton(panel.transform, "RTSP Streaming", "Start RTSP",
+                        new Vector3(0.115f, -0.07f, -0.018f), 0.22f, 0.078f);
+                    UnityEventTools.AddPersistentListener(rtsp.OnClick, controller.ToggleRtspStreaming);
+                }
                 categoryPanels[i] = panel;
             }
 
@@ -249,7 +258,7 @@ namespace Singray.Foundation.SampleEditor
             UnityEventTools.AddPersistentListener(home.OnClick, controller.ReturnHome);
             UnityEventTools.AddPersistentListener(hide.OnClick, controller.HideSamplesPanel);
             UnityEventTools.AddPersistentListener(record.OnClick, controller.ToggleMrRecording);
-            stream.gameObject.SetActive(false);
+            UnityEventTools.AddPersistentListener(stream.OnClick, controller.ToggleRtspStreaming);
 
             ButtonConfigHelper recordConfig = record.GetComponent<ButtonConfigHelper>();
             if (recordConfig == null)
@@ -356,7 +365,7 @@ namespace Singray.Foundation.SampleEditor
             Dictionary<string, GameObject> modules = new Dictionary<string, GameObject>();
             foreach (SampleDefinition sample in Categories.SelectMany(category => category.Samples))
             {
-                if (sample.Scene == "QRCode" || sample.Scene == "DeviceInfo")
+                if (sample.Scene == "QRCode" || sample.Scene == "DeviceInfo" || sample.Scene == "PlaneReconstruction")
                 {
                     string path = $"Assets/XRFoundation/SampleScenes/{sample.Scene}/Prefabs/{sample.Scene}Demo.prefab";
                     var demo = AssetDatabase.LoadAssetAtPath<GameObject>(path);
