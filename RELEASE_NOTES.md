@@ -2,6 +2,14 @@
 
 Development updates for the `dev/4.2` branch, starting October 6, 2026. Dates use Asia/Shanghai time. The version format is `4.2.0.x`, where the final component increments for each documented development update. These entries describe source snapshots, not certified device releases or published APKs. The October 6 baseline is assigned `4.2.0.1` retrospectively; its original files used earlier version labels.
 
+## 4.2.0.6 - December 30, 2026
+
+- Fixed the Viewer ToF IR buttons so they start and stop the infrared stream independently of depth.
+- Fixed a null reference during stereo startup by waiting for both cameras, display calibration and render targets to be ready.
+- Fixed MRTK camera profile deserialization errors on G2 by excluding Windows-only providers from the G2 profile.
+- Fixed a freeze when starting RGB AprilTag detection by waiting for two fresh frames before polling for results.
+- Restored fisheye AprilTag recognition on G2 by keeping the shared stereo stream active until detection stops.
+
 ## 4.2.0.5 - December 22, 2026
 
 - Added `Fisheye0` through `Fisheye3` to the [camera stream API](Docs/API-Reference.md#four-fisheye-cameras). Each channel supports independent start, stop, status and frame events. Existing left and right stream names and values remain valid.
