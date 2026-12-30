@@ -89,6 +89,8 @@ namespace Singray.Foundation
                 RgbHeight = data.texHeight;
             }
             internal Thread Worker;
+            internal XvStereoCamera FishInput;
+            internal SynchronizationContext MainThread;
             internal TagDetection[] Latest;
             internal double ReceivedAt;
             internal long Frames;
@@ -212,8 +214,52 @@ namespace Singray.Foundation
         private static void RetireCompletedSession()
         {
             if (activeSession != null && activeSession.Cancelled && activeSession.Complete && activeSession.Owners.Count == 0)
+            {
+                ReleaseFishInput(activeSession);
                 activeSession = null;
+            }
         }
+
+        private static bool StartFishWorker(Session s)
+        {
+            try
+            {
+                // G2 resolves tag poses against the timestamp of the shared stereo image.
+                // Keep that stream live without reading pixels or creating preview textures.
+                if (!Application.isEditor && XvStereoNative.CameraCount() == 4)
+                {
+                    s.MainThread = SynchronizationContext.Current;
+                    if (s.MainThread == null)
+                        throw new InvalidOperationException("Unity synchronization context is unavailable.");
+                    s.FishInput = new XvStereoCamera(new XvStereoCameraParameter(), null);
+                    s.FishInput.StartCapture();
+                    if (!s.FishInput.HasStream)
+                        throw new InvalidOperationException("Shared stereo input is unavailable.");
+                    Debug.Log("[TAG-LIFE] Fisheye detector acquired shared stereo input.");
+                }
+                s.Worker = new Thread(() => RunFish(s)) { IsBackground = true, Name = "SDK TagRecognition" };
+                s.NativeStarted = true;
+                s.Worker.Start();
+                return true;
+            }
+            catch (Exception error)
+            {
+                s.NativeStarted = false;
+                s.Complete = true;
+                Debug.LogWarning("[TAG-LIFE] Fisheye startup failed: " + error.Message);
+                return false;
+            }
+        }
+
+        private static void ReleaseFishInput(Session s)
+        {
+            var input = s.FishInput;
+            if (input == null) return;
+            s.FishInput = null;
+            input.StopCapture();
+            Debug.Log("[TAG-LIFE] Fisheye detector released shared stereo input.");
+        }
+
         public void SetDetectStatus(bool isDetect)
         {
             if (isDetect)
@@ -270,9 +316,7 @@ namespace Singray.Foundation
                     var started = session;
                     if (currentRecognizerMode == RecognizerMode.FishEye_Apriltag)
                     {
-                        started.NativeStarted = true;
-                        started.Worker = new Thread(() => RunFish(started)) { IsBackground = true, Name = "SDK TagRecognition" };
-                        started.Worker.Start();
+                        if (!StartFishWorker(started)) yield break;
                     }
                     else if (started.Mode == RecognizerMode.RGB_Apriltag && !Application.isEditor)
                     {
@@ -319,7 +363,11 @@ namespace Singray.Foundation
                             stopped.RgbTags = default;
                         }
                         lock (stopped.FrameLock) stopped.Latest = null;
-                        if (stopped.Mode != RecognizerMode.FishEye_Apriltag)
+                        if (stopped.Mode == RecognizerMode.FishEye_Apriltag)
+                        {
+                            RetireCompletedSession();
+                        }
+                        else
                         {
                             try { if (stopped.NativeStarted) stopRgbNative(); stopped.Complete = true; RetireCompletedSession(); }
                             catch (Exception e) { stopped.Failure = e.Message; Debug.LogWarning("[TAG-LIFE] Native RGB stop failed; detector gate retained: " + e.Message); }
@@ -354,6 +402,12 @@ namespace Singray.Foundation
             {
                 try { if (s.NativeStarted) stopFishNative(); s.Complete = true; Debug.Log("[TAG-LIFE] fisheye worker exited; native stop returned."); }
                 catch (Exception e) { s.Failure = e.Message; Debug.LogWarning("[TAG-LIFE] Native fisheye stop failed; detector gate retained: " + e.Message); }
+                finally
+                {
+                    // A disabled Hub module may never receive Update again. Release on Unity's
+                    // thread after the final native call, even if another session has started.
+                    s.MainThread?.Post(state => ReleaseFishInput((Session)state), s);
+                }
             }
         }
         private static void Publish(Session s, TagDetection[] frame)

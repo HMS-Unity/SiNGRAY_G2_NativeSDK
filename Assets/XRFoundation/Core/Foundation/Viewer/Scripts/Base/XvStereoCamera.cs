@@ -30,6 +30,7 @@ namespace Singray.Foundation
         private double lastTimestamp;
         private float deadline;
         private bool acquired;
+        internal bool HasStream => acquired;
         private bool published;
         private int activeIndex;
 
