@@ -68,17 +68,26 @@ namespace Singray.Foundation.SampleScenes
             slider.onValueChanged.RemoveListener(changeIpd);
 
             CancelInvoke();
+            ReleaseScreenshot();
             StopTofPointCloud();
         }
 
-        private void OnDestroy()
-        {
-            if (pixelHandle.IsAllocated)
-            {
-                pixelHandle.Free();
-            }
-        }
+        private void OnDestroy() => ReleaseScreenshot();
 
+        private void ReleaseScreenshot()
+        {
+            if (pixelHandle.IsAllocated) pixelHandle.Free();
+            pixelPtr = IntPtr.Zero;
+            pixel32 = null;
+            if (tex != null)
+            {
+                if (Application.isPlaying) Destroy(tex);
+                else DestroyImmediate(tex);
+            }
+            tex = null;
+            lastWidth = lastHeight = 0;
+            rgbTimestamp = 0;
+        }
 
         private void Start()
         {
@@ -103,7 +112,8 @@ namespace Singray.Foundation.SampleScenes
             if (Input.GetKeyDown(KeyCode.Return)) API.xslam_reset_slam();
             if (Input.GetKeyDown(KeyCode.UpArrow))
             {
-                Invoke("StartTofPointCloud", 1);
+                CancelInvoke(nameof(StartTofPointCloud));
+                Invoke(nameof(StartTofPointCloud), 1);
                 CancelInvoke("saveAsc");
                 ifSave = true;
                 particlesCloudPoint.ifCreatFold = true;
@@ -116,7 +126,11 @@ namespace Singray.Foundation.SampleScenes
                 particlesCloudPoint.ClearPointCloud();
             }
             if (Input.GetKeyDown(KeyCode.LeftArrow)) InvokeRepeating("screenShot", 1, 1);
-            if (Input.GetKeyDown(KeyCode.RightArrow)) CancelInvoke("screenShot");
+            if (Input.GetKeyDown(KeyCode.RightArrow))
+            {
+                CancelInvoke(nameof(screenShot));
+                ReleaseScreenshot();
+            }
             if (ifSave == false)
             {
                 return;
@@ -158,22 +172,15 @@ namespace Singray.Foundation.SampleScenes
                         int w = (int)(width * r);
                         int h = (int)(height * r);
                         TextureFormat format = TextureFormat.RGBA32;
-                        if (pixelHandle.IsAllocated)
-                        {
-                            pixelHandle.Free();
-                        }
-                        if (tex != null)
-                        {
-                            Destroy(tex);
-                        }
+                        ReleaseScreenshot();
                         tex = new Texture2D(w, h, format, false);
-                        tex.Apply();
-                        pixel32 = tex.GetPixels32();
+                        pixel32 = new Color32[checked(w * h)];
                         pixelHandle = GCHandle.Alloc(pixel32, GCHandleType.Pinned);
                         pixelPtr = pixelHandle.AddrOfPinnedObject();
                     }
-                    catch (Exception e)
+                    catch (Exception)
                     {
+                        ReleaseScreenshot();
                         return;
                     }
 
@@ -253,6 +260,9 @@ namespace Singray.Foundation.SampleScenes
 
         public void StopTofPointCloud()
         {
+            CancelInvoke(nameof(StartTofPointCloud));
+            CancelInvoke(nameof(saveAsc));
+            vecGroup = null;
             bool wasRunning = ifSave;
             ifSave = false;
             if (particlesCloudPoint != null) particlesCloudPoint.gameObject.SetActive(false);

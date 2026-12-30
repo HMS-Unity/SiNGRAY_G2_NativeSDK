@@ -10,6 +10,7 @@ namespace Singray.Foundation.SampleScenes
     public class XvParticlesCloudPoint : MonoBehaviour
     {
         public ParticleSystem ps;
+        private int originalLimit;
         ParticleSystem.Particle[] allParticles;
         private static string _saveFolderPath;
         List<Vector3> FilterVec = new List<Vector3>();
@@ -182,6 +183,7 @@ namespace Singray.Foundation.SampleScenes
             FilterVec.Clear();
 
             var main = ps.main;
+            if (originalLimit == 0) originalLimit = main.maxParticles;
             if (pointCount > 0 && main.maxParticles != pointCount) main.maxParticles = pointCount;
             // Explicitly initialize live particles; Emit/GetParticles unnecessarily generated and copied them first.
             float lifetime = Mathf.Max(1f, main.startLifetime.constantMax);
@@ -193,7 +195,7 @@ namespace Singray.Foundation.SampleScenes
             for (int i = 0, source = 0; i < pointCount; i++, source += 5)
             {
                 Vector3 point = vs[source];
-                Vector3 worldPoint = particleSpace != null ? toWorld.MultiplyPoint3x4(point) : point;
+                Vector3 worldPoint = colorByDistance && particleSpace != null ? toWorld.MultiplyPoint3x4(point) : point;
                 FilterVec.Add(point);
                 if (t_FilterVec.Count < MaxBufferedPoints) t_FilterVec.Add(point);
                 else
@@ -223,15 +225,16 @@ namespace Singray.Foundation.SampleScenes
         {
             if (ps != null)
             {
-                ps.Clear();          // Clear all particles
-                ps.Stop();           // Stop emission
-                ps.Clear();          // Clear again to ensure no particles remain
+                ps.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = ps.main;
+                if (originalLimit > 0 && main.maxParticles != originalLimit) main.maxParticles = originalLimit;
             }
 
-            // Clear the array (optional)
             allParticles = null;
             FilterVec.Clear();
+            FilterVec.Capacity = 0;
             t_FilterVec.Clear();
+            t_FilterVec.Capacity = 0;
             bufferStart = 0;
             CloseWriter();
             _saveFolder = "";

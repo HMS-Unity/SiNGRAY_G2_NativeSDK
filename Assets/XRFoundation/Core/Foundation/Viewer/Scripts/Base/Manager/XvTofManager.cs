@@ -84,6 +84,7 @@ namespace Singray.Foundation
         private bool streamRequested, irRequested, depthRequested;
         private bool stopSubmitted;
         private int generation;
+        private int lastUpdateFrame = -1;
         internal bool LastStartSubmitted { get; private set; }
 
         public void StartCapture(XvTofCameraParameter xvTofCameraParameter)
@@ -213,6 +214,9 @@ namespace Singray.Foundation
         }
         public void Update()
         {
+            // Multiple enabled managers share one pair of ToF readers.
+            if (Application.isPlaying && lastUpdateFrame == Time.frameCount) return;
+            lastUpdateFrame = Time.frameCount;
             xvTofDepth?.Update();
             xvTofIR?.Update();
         }

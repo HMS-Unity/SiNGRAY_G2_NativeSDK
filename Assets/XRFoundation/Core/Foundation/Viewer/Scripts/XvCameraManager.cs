@@ -550,6 +550,20 @@ namespace Singray.Foundation
 
 
 
+        internal bool PreparePointCloudBuffer(int nextWidth, int nextHeight)
+        {
+            // The supported ToF modes are VGA/QVGA/HQVGA, bounded by 640x480.
+            if (nextWidth <= 0 || nextHeight <= 0 || nextWidth > 640 || nextHeight > 480)
+            {
+                vecGroup = null; width = height = 0; isGetTofData = false;
+                return false;
+            }
+            int count = nextWidth * nextHeight;
+            if (vecGroup == null || vecGroup.Length != count) vecGroup = new Vector3[count];
+            width = nextWidth; height = nextHeight; isGetTofData = true;
+            return true;
+        }
+
         /// <summary>
         /// Start ToF point-cloud acquisition
         /// </summary>
@@ -618,7 +632,7 @@ namespace Singray.Foundation
             data = null;
             return false;
 #endif
-            if (!startPointCloud)
+            if (!startPointCloud || pointCloudStartRoutine != null)
             {
                 data = null;
                 return false;
@@ -629,22 +643,17 @@ namespace Singray.Foundation
                 data = null;
                 return false;
             }
-            if (!isGetTofData)
+            int currentWidth = API.xslam_get_tof_width();
+            int currentHeight = API.xslam_get_tof_height();
+            if (!PreparePointCloudBuffer(currentWidth, currentHeight))
             {
-                width = API.xslam_get_tof_width();
-                height = API.xslam_get_tof_height();
-                MyDebugTool.LogDiagnostic("TOF", "point-cloud-size", $"reportedSize={width}x{height}", 2f);
-                if (width > 0 && height > 0)
-                {
-                    vecGroup = new Vector3[width * height];
-                    isGetTofData = true;
-                }
+                data = null;
+                return false;
             }
-
             if (isGetTofData && vecGroup.Length > 0)
             {
                 bool b = API.xslam_get_cloud_data_ex(vecGroup);
-                data = vecGroup;
+                data = b ? vecGroup : null;
                 if (b)
                 {
                     MyDebugTool.LogDiagnostic("TOF", "point-cloud-frame", $"points={vecGroup.Length} size={width}x{height}", 2f);
@@ -666,10 +675,11 @@ namespace Singray.Foundation
        /// </summary>
         public void StopTofPointCloud()
         {
+            bool acquired = startPointCloud && pointCloudStartRoutine == null;
             if (pointCloudStartRoutine != null) StopCoroutine(pointCloudStartRoutine);
             pointCloudStartRoutine = null;
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (startPointCloud && API.xslam_ready()) XvTofManager.GetXvTofManager().StopTofStream();
+            if (acquired && API.xslam_ready()) XvTofManager.GetXvTofManager().StopTofStream();
 #endif
             startPointCloud = false;
             isGetTofData = false;

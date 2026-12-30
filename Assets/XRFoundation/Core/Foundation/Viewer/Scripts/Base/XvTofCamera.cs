@@ -1,5 +1,4 @@
 using UnityEngine;
-using System.Runtime.InteropServices;
 using System;
 namespace Singray.Foundation
 {
@@ -67,9 +66,6 @@ namespace Singray.Foundation
         private Texture2D tex = null;
 
 
-        private Color32[] pixel32;
-        private GCHandle pixelHandle;
-        private IntPtr pixelPtr;
         private XvTofCameraParameter cameraParameter;
 
         // The bundled RGBA getter allocates before rejecting unsupported/cached frame types.
@@ -95,15 +91,12 @@ namespace Singray.Foundation
         public override void StopCapture()
         {
             isOpen = false;
-            if (pixelHandle.IsAllocated) pixelHandle.Free();
             if (tex != null)
             {
                 if (Application.isPlaying) UnityEngine.Object.Destroy(tex);
                 else UnityEngine.Object.DestroyImmediate(tex);
             }
             tex = null;
-            pixel32 = null;
-            pixelPtr = IntPtr.Zero;
             depthBuffer = null;
             cameraData.tex = null;
             cameraData.texWidth = cameraData.texHeight = 0;
@@ -120,7 +113,6 @@ namespace Singray.Foundation
                 else UnityEngine.Object.DestroyImmediate(tex);
             }
             tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
-            pixel32 = new Color32[width * height];
             // Native copy has no capacity argument: reserve the supported maximum, not a stale reported size.
             if (depthBuffer == null) depthBuffer = new float[MaxPixels];
             XvTofNative.Log("depth-buffer", "actual=" + width + "x" + height + " capacity=" + depthBuffer.Length);
@@ -142,8 +134,9 @@ namespace Singray.Foundation
                 if (XvTofNative.Info(ref afterWidth, ref afterHeight, ref afterEdge, ref afterTimestamp, ref afterBytes)
                     && width == afterWidth && height == afterHeight && timestamp == afterTimestamp && bytes == afterBytes)
                 {
-                    for (int i = 0; i < pixel32.Length; i++) pixel32[i] = DepthColor(depthBuffer[i]);
-                    tex.SetPixels32(pixel32);
+                    // Keep the texture readable for all public listeners. The view is valid until Apply.
+                    var pixels = tex.GetRawTextureData<Color32>();
+                    for (int i = 0; i < pixels.Length; i++) pixels[i] = DepthColor(depthBuffer[i]);
                     tex.Apply(false, false);
                     cameraData.tex = tex;
                     cameraData.texWidth = width;

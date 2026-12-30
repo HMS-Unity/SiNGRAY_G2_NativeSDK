@@ -41,9 +41,15 @@ namespace Singray.Foundation
         private static readonly HashSet<XvSpatialMeshManager> detectionOwners = new HashSet<XvSpatialMeshManager>();
         private static int activeOwners;
         private static Func<bool> readyNative = NativeReady;
-        private static Func<int> startNative = () => API.xslam_start_surface_callback(true, false, OnStartSurfaceCallback);
-        private static Action<bool> enableNative = API.xslam_enable_surface_reconstruction;
-       
+        // The native service keeps the callback for the entire scan.
+        private static readonly API.xslam_surface_callback callback = OnStartSurfaceCallback;
+        private static Func<int> startNative = () => API.xslam_start_surface_callback(true, false, callback);
+        private static Action<bool> enableNative = enabled =>
+        {
+            if (!API.SetSurfaceReconstruction(enabled, meshSurfaceId))
+                throw new InvalidOperationException($"Surface toggle rejected: enabled={enabled} id={meshSurfaceId}");
+        };
+
         public static event Action<NowXslamSurface> meshChanged;
 
 
@@ -92,18 +98,19 @@ namespace Singray.Foundation
                     }
                     yield return null;
                 }
+                // Disabling the G2 service unregisters the callback. If a previous
+                // stop failed, release its registration before starting another.
+                if (detectionOwners.Count == 0 && !TryUnregister()) yield break;
                 detectionOwners.Add(this);
                 Volatile.Write(ref activeOwners, detectionOwners.Count);
-                if (detectionOwners.Count == 1 && isCreatMesh)
+                if (!isCreatMesh)
                 {
-                    enableNative(true);
-                }
-                else if (!isCreatMesh)
-                {
-                    // CameraManager.StartCapture(XvCameraStreamType.TofDepthCameraStream);
-                    meshSurfaceId = startNative();//Call the Create Mesh API
-                    Debug.Log($"xslam_start_surface_callback return id:{meshSurfaceId}");
-                    // API.xslam_reset_slam();
+                    meshSurfaceId = startNative();
+                    if (meshSurfaceId < 0)
+                    {
+                        Debug.LogWarning($"[MESH-LIFE] registration rejected id={meshSurfaceId}");
+                        yield break;
+                    }
                     isCreatMesh = true;
                 }
                 isDetecting = true;
@@ -121,6 +128,22 @@ namespace Singray.Foundation
             }
         }
 
+        private static bool TryUnregister()
+        {
+            if (!isCreatMesh) return true;
+            try
+            {
+                enableNative(false);
+                isCreatMesh = false;
+                return true;
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning($"[MESH-LIFE] unregister failed id={meshSurfaceId}: {error.Message}");
+                return false;
+            }
+        }
+
         /// <summary>
         /// Stop spatial mesh scanning
         /// </summary>
@@ -133,9 +156,9 @@ namespace Singray.Foundation
                 isDetecting = false;
                 detectionOwners.Remove(this);
                 Volatile.Write(ref activeOwners, detectionOwners.Count);
-                if (detectionOwners.Count == 0) enableNative(false);
-                Debug.Log($"[MESH-LIFE] stopped owners={detectionOwners.Count}");
+                Debug.Log($"[MESH-LIFE] released owners={detectionOwners.Count}");
             }
+            if (detectionOwners.Count == 0) TryUnregister();
         }
 
         private void OnDisable() => StopMeshDetection();

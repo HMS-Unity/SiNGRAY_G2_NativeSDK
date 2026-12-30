@@ -2,6 +2,12 @@
 
 Development updates for the `dev/4.2` branch, starting October 6, 2026. Dates use Asia/Shanghai time. The version format is `4.2.0.x`, where the final component increments for each documented development update. These entries describe source snapshots, not certified device releases or published APKs. The October 6 baseline is assigned `4.2.0.1` retrospectively; its original files used earlier version labels.
 
+## 4.2.0.8 - December 30, 2026
+
+- Fixed repeated stop requests that could interrupt another ToF reader. Shared readers now poll once per frame and skip duplicate infrared frames.
+- Released point cloud preview buffers and pending captures on stop. Point cloud export and rendering density are unchanged.
+- Fixed SpatialMesh restart after the native callback was unregistered. A rejected callback ID no longer leaves the sample in the scanning state.
+
 ## 4.2.0.7 - December 30, 2026
 
 - Reduced redundant RGB reads during AprilTag detection. The SDK skips texture uploads when no fresh frame is available and releases the RGB buffer on resize or stop.

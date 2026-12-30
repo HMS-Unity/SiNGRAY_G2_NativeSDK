@@ -25,6 +25,7 @@ namespace Singray.Foundation
         }
 
         private Texture2D tex = null;
+        private double lastUploadedTimestamp;
 
 
     private Color32[] pixel32;
@@ -37,6 +38,7 @@ namespace Singray.Foundation
         if (!isOpen)
         {
                
+                lastUploadedTimestamp = 0;
                 isOpen = true;
         }
     }
@@ -51,11 +53,16 @@ namespace Singray.Foundation
             }
             if (tex != null)
             {
-                UnityEngine.Object.Destroy(tex);
+                if (Application.isPlaying) UnityEngine.Object.Destroy(tex);
+                else UnityEngine.Object.DestroyImmediate(tex);
             }
             tex = null;
             pixel32 = null;
             pixelPtr = IntPtr.Zero;
+            lastUploadedTimestamp = 0;
+            cameraData.tex = null;
+            cameraData.texWidth = cameraData.texHeight = 0;
+            cameraData.parameter.timeStamp = 0;
 
         }
         isOpen = false;
@@ -108,7 +115,8 @@ namespace Singray.Foundation
                     tex = new Texture2D(width, height, format, false);
 
 
-                    pixel32 = tex.GetPixels32();
+                    lastUploadedTimestamp = 0;
+                    pixel32 = new Color32[width * height];
                     pixelHandle = GCHandle.Alloc(pixel32, GCHandleType.Pinned);
                     pixelPtr = pixelHandle.AddrOfPinnedObject();
                 }
@@ -117,9 +125,11 @@ namespace Singray.Foundation
 
                     if (API.xslam_get_tofir_image(pixelPtr, tex.width, tex.height,ref timestamp))
                 {
-                    //Update the Texture2D with array updated in C++
+                    // Some firmware reports zero for frames without a timestamp.
+                    if (timestamp > 0 && !double.IsInfinity(timestamp) && timestamp == lastUploadedTimestamp) return;
                     tex.SetPixels32(pixel32);
                     tex.Apply();
+                    lastUploadedTimestamp = timestamp;
                     cameraData.tex = tex;
                     cameraData.texWidth = tex.width;
 
