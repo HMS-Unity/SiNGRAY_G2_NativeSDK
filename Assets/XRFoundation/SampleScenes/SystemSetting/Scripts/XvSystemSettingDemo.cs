@@ -16,10 +16,10 @@ namespace Singray.Foundation.SampleScenes
         public static Text wearText, lightPerceptiontText, keyTxt, keyStateTxt;
         public Text volumnText;
         public AudioSource audioSourceOfVolumn;
-        private Text brightnessValue, battery, cpuInfo, gpuInfo, meInfo, tempInfo;
+        private Text brightnessValue, ipdValue, battery, cpuInfo, gpuInfo, meInfo, tempInfo;
         private Text electrochromicValue;
         private Text wearLabel, lightLabel, keyLabel, keyStateLabel;
-        private float nextSettingsRefresh, nextStatsRefresh;
+        private float ipd, nextSettingsRefresh, nextStatsRefresh;
         private bool paused, backServiceRequested;
         private volatile bool acceptEvents;
         private volatile int eventGeneration;
@@ -36,7 +36,13 @@ namespace Singray.Foundation.SampleScenes
         {
             if (settingManager == null) settingManager = FindObjectOfType<XvSystemSettingManager>(true);
             if (settingManager == null) settingManager = new GameObject("XvSystemSettingManager").AddComponent<XvSystemSettingManager>();
-            brightnessValue = Label("Brightness/brightnessValue"); transform.Find("UI/Canvas/Ipd")?.gameObject.SetActive(false);
+            brightnessValue = Label("Brightness/brightnessValue"); ipdValue = Label("Ipd/IpdValue");
+            if (ipdValue != null)
+            {
+                ipdValue.resizeTextMaxSize = Mathf.Max(10, ipdValue.fontSize);
+                ipdValue.resizeTextMinSize = Mathf.Max(6, ipdValue.fontSize / 2);
+                ipdValue.resizeTextForBestFit = true;
+            }
             electrochromicValue = Label("Electrochromic/Value");
             wearLabel = Label("Wear/Wear"); lightLabel = Label("LightPerceptiont/LightPerceptiont");
             keyLabel = Label("Key/KeyTxt"); keyStateLabel = Label("Key/KeyStateTxt");
@@ -111,6 +117,31 @@ namespace Singray.Foundation.SampleScenes
                 SetText(brightnessValue, settingManager.GetBrightnessLevel().ToString(CultureInfo.InvariantCulture));
                 SetText(electrochromicValue, settingManager.GetElectrochromicLevel().ToString(CultureInfo.InvariantCulture)
                     + (settingManager.HasAppliedElectrochromicLevel ? " (set)" : " (cached)"));
+                float current = settingManager.GetIPD();
+                var state = settingManager.IPDState;
+                ipd = state == XvSystemSettingManager.IpdApplicationState.Pending
+                    ? settingManager.RequestedIPD : (Finite(current) && current > 0 ? current : 0);
+                string ipdText = ipd > 0 ? ipd.ToString("0.0", CultureInfo.InvariantCulture) + " mm" : "-- mm";
+                if (state == XvSystemSettingManager.IpdApplicationState.Pending) ipdText += " (wait)";
+                else if (state == XvSystemSettingManager.IpdApplicationState.RenderOnly) ipdText += " (XR only)";
+                else if (state == XvSystemSettingManager.IpdApplicationState.NativeAccepted) ipdText += " (set)";
+                else if (state == XvSystemSettingManager.IpdApplicationState.Failed) ipdText += " (failed)";
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if (state != XvSystemSettingManager.IpdApplicationState.Pending)
+                {
+                    var saved = settingManager.SavedIpd;
+                    // A resume after a permission change may select a different storage source.
+                    if (saved != IpdSaveResult.Failed)
+                    {
+                        if (IpdStorage.UsingAppValue) saved = IpdSaveResult.AppOnly;
+                        else if (saved == IpdSaveResult.AppOnly) saved = IpdSaveResult.None;
+                    }
+                    if (saved == IpdSaveResult.AppOnly) ipdText += "\nApp only";
+                    else if (saved == IpdSaveResult.Shared) ipdText += "\nSaved";
+                    else if (saved == IpdSaveResult.Failed) ipdText += "\nNot saved";
+                }
+#endif
+                SetText(ipdValue, ipdText);
                 SetText(volumnText, settingManager.GetVolumeCurrent().ToString(CultureInfo.InvariantCulture));
             }
             catch (Exception error) { MyDebugTool.LogDiagnosticWarning("SYSTEM-SETTING", "read", "setting read failed: " + error.Message, 5f); }
@@ -155,9 +186,12 @@ namespace Singray.Foundation.SampleScenes
         private void StepIpd(int direction)
         {
             if (!CanApply) return;
-            float current = settingManager.GetIPD();
-            if (Finite(current) && current >= 55 && current <= 75) SetIpd(current + direction);
-            else Debug.LogWarning("[SYSTEM-SETTING] wait for valid IPD before adjusting.");
+            float current = settingManager.IPDState == XvSystemSettingManager.IpdApplicationState.Pending
+                ? settingManager.RequestedIPD : settingManager.GetIPD();
+            // During startup queue the requested step relative to the nominal G2 baseline.
+            // Only the manager may write after the real display calibration is ready.
+            if (!Finite(current) || current <= 0) current = 65f;
+            SetIpd(current + direction);
         }
         public void SetIpd(float value)
         {

@@ -79,20 +79,20 @@ namespace Singray.Engine
         void OnEnable()
         {
             isFocus = false;
+            IpdSuspended = false;
+            QueueInitialConfig();
         }
 
-
+        private void QueueInitialConfig()
+        {
+            initialConfigApplied = false;
+            initialConfigTime = Time.realtimeSinceStartup + 0.5f;
+        }
 
         void Start()
         {
             Application.targetFrameRate = 120;
             QualitySettings.SetQualityLevel(0, true);
-#if UNITY_EDITOR
-            return;
-#endif
-           
-            initialConfigTime = Time.realtimeSinceStartup + 0.5f;
-
         }
         public static event Action OnBeforeQuit;
         void Update()
@@ -121,7 +121,7 @@ namespace Singray.Engine
 #endif
             if (API.xslam_ready())
             {
-                if (!initialConfigApplied && Time.realtimeSinceStartup >= initialConfigTime)
+                if (!IpdSuspended && !initialConfigApplied && Time.realtimeSinceStartup >= initialConfigTime)
                     initialConfigApplied = TryApplyInitialConfig();
 
                 if (needStartGesture)
@@ -172,8 +172,17 @@ namespace Singray.Engine
             _accumTime = 0f;
         }
 
-        private void OnApplicationPause()
+        internal static int IpdDeviceEpoch { get; private set; }
+        internal static bool IpdSuspended { get; private set; }
+        private static bool hasReadStartupIpd;
+
+        private void OnApplicationPause(bool paused)
         {
+            if (IpdSuspended != paused)
+            {
+                IpdSuspended = paused;
+                if (!paused) QueueInitialConfig();
+            }
             quit();
         }
 
@@ -204,21 +213,35 @@ namespace Singray.Engine
             }
 
             var device = XvXRManager.CurrentDevice;
-            if (device == null || !device.isReadFed || !XvXREye.ValidDisplay(device.GetFed()))
+            if (device == null || !device.isConnected || !device.isReadFed || !XvXREye.ValidDisplay(device.GetFed()))
                 return false;
 
-            int ipdVal = API.xslam_get_glass_ipd2();
-            if (ipdVal <= 0 || ipdVal == 65000) return true;
-
-            float baselineCm = (float)(ipdVal / 10000.0);
+            string phase = hasReadStartupIpd ? "refresh" : "startup";
+            int raw = 0;
             try
             {
-                XvXRAndroidDevice.updateCalibra(baselineCm);
+                raw = API.xslam_get_glass_ipd2();
+                hasReadStartupIpd = true;
             }
-            catch (EntryPointNotFoundException)
+            catch (Exception error)
             {
-                Debug.LogWarning("Native IPD calibration is unavailable in this renderer.");
+                Debug.LogWarning($"[DISPLAY] IPD config-read phase={phase} epoch={IpdDeviceEpoch} error={error.Message}");
             }
+            int ipdVal = Singray.Foundation.IpdStorage.SelectStartup(raw, out string source);
+            // A bare 65000 may be the native default. A stored 65 mm is an explicit setting.
+            bool valid = ipdVal >= 55000 && ipdVal <= 75000;
+            bool skipDefault = ipdVal == 65000 && source == "native";
+            string action = !valid ? "skip-invalid" : skipDefault ? "skip-default" : "apply";
+            Debug.Log($"[DISPLAY] IPD config-read phase={phase} epoch={IpdDeviceEpoch} gGlassIpd2={raw} mm={ipdVal / 1000.0:F3} action={action} source={source} selectedUm={ipdVal}");
+            if (!valid || skipDefault) return true;
+            double baselineCm = ipdVal / 10000.0;
+            try
+            {
+                bool accepted = XvXRAndroidDevice.updateCalibra(baselineCm);
+                Debug.Log($"[DISPLAY] launcher IPD mm={ipdVal / 1000.0:F2} accepted={accepted}");
+            }
+            catch (EntryPointNotFoundException) { Debug.LogWarning("[DISPLAY] Native IPD calibration unavailable."); }
+            catch (DllNotFoundException) { Debug.LogWarning("[DISPLAY] Native renderer unavailable."); }
             device.setFedDis(baselineCm);
             XvXREye.EDI = 0;
             return true;
@@ -243,10 +266,12 @@ namespace Singray.Engine
 
         public void onDeviceConnectChanged(bool isConnected)
         {
-            var device = XvXRManager.SDK.GetDevice();
-            if (device == null) return;
+            var device = XvXRManager.CurrentDevice;
+            if (device == null || device.isConnected == isConnected) return;
+            IpdDeviceEpoch++;
             device.isConnected = isConnected;
             device.isReadFed = false;
+            QueueInitialConfig();
         }
 
 

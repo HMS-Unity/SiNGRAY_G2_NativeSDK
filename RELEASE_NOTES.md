@@ -2,6 +2,12 @@
 
 Development updates for the `dev/4.2` branch, starting October 6, 2026. Dates use Asia/Shanghai time. The version format is `4.2.0.x`, where the final component increments for each documented development update. These entries describe source snapshots, not certified device releases or published APKs. The October 6 baseline is assigned `4.2.0.1` retrospectively; its original files used earlier version labels.
 
+## 4.2.0.9 - December 30, 2026
+
+- Restored the IPD controls in System Settings. Adjustments update both eye positions and use the G2 non-root configuration path.
+- Verify shared IPD storage and display **App only** when the setting can only be saved locally. No extra storage permission is requested.
+- Reapply saved IPD after display calibration is ready on resume or reconnect. Cancel stale requests when a device disconnects.
+
 ## 4.2.0.8 - December 30, 2026
 
 - Fixed repeated stop requests that could interrupt another ToF reader. Shared readers now poll once per frame and skip duplicate infrared frames.

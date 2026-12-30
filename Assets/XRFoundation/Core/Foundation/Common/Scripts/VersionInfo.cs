@@ -8,7 +8,7 @@ namespace Singray.Foundation
     public static class VersionInfo
     {
 
-        public static string version = "4.2.0.8";
+        public static string version = "4.2.0.9";
 
         public static void Print()
         {
