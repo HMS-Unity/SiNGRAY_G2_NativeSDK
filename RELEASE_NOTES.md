@@ -2,6 +2,16 @@
 
 Development updates for the `dev/4.2` branch, starting October 6, 2026. Dates use Asia/Shanghai time. The version format is `4.2.0.x`, where the final component increments for each documented development update. These entries describe source snapshots, not certified device releases or published APKs. The October 6 baseline is assigned `4.2.0.1` retrospectively; its original files used earlier version labels.
 
+## 4.2.0.7 - December 30, 2026
+
+- Reduced redundant RGB reads during AprilTag detection. The SDK skips texture uploads when no fresh frame is available and releases the RGB buffer on resize or stop.
+- Restored video-only RTSP streaming in the Samples Hub. The streamer waits for a fresh MR frame, cancels pending starts on stop and retries a disconnected service on the next start.
+- Restored **Plane Detection** under **Spatial Understanding** using ToF reconstruction. The Hub waits for scanning to stop before opening another ToF or mapping sample.
+
+### Android upgrade
+
+Update `xvsdk-release.aar` and `xvxrlib-release.aar` together with the SDK scripts and Android manifest. Public C# signatures and existing prefab paths are unchanged. The new native wrapper no longer exports the five `xv_irsphere_*` symbols. Check direct native integrations before upgrading.
+
 ## 4.2.0.6 - December 30, 2026
 
 - Fixed the Viewer ToF IR buttons so they start and stop the infrared stream independently of depth.
