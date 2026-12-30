@@ -43,15 +43,10 @@ namespace Singray.Foundation
 #if UNITY_EDITOR
             return;
 #endif
-            if (frameBase != null && frameBase.IsOpen)
-            {
-                frameBase.StopCapture();
-            }
-
+            var current = frameBase;
             frameBase = null;
-            // GC.Collect();
-
             isOn = false;
+            current?.StopCapture();
         }
 
 

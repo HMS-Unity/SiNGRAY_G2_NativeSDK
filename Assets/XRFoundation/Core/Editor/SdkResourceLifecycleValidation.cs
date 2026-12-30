@@ -205,12 +205,15 @@ namespace Singray.Foundation
                 Require(Get<Texture2D>(rgb, "tex") == first, "Unchanged RGB size must reuse its texture.");
                 Call(rgb, "EnsureTexture", 8, 4);
                 Require(first == null, "Replaced RGB texture was not released.");
-                Require(Get<byte[]>(rgb, "pixelBytes").Length == 8 * 4 * 4, "RGB byte buffer size mismatch.");
+                var buffer = Get<System.Runtime.InteropServices.SafeHandle>(rgb, "pixels");
+                Require(!buffer.IsInvalid && Get<int>(buffer, "Length") == 8 * 4 * 4, "RGB byte buffer size mismatch.");
                 for (int i = 0; i < 40; i++) Call(rgb, "EnsureTexture", 8 + i % 2, 4);
+                Require(buffer.IsClosed, "Old RGB buffer was not released on resize.");
+                var lastBuffer = Get<System.Runtime.InteropServices.SafeHandle>(rgb, "pixels");
                 var last = Get<Texture2D>(rgb, "tex");
                 rgb.needOpenCamera = true;
                 rgb.StopCapture(); // isOpen is false: no device/native call.
-                Require(last == null && Get<byte[]>(rgb, "pixelBytes") == null && !rgb.needOpenCamera,
+                Require(last == null && lastBuffer.IsClosed && Get<object>(rgb, "pixels") == null && !rgb.needOpenCamera,
                     "RGB stop must release buffers and cancel a pending start.");
                 Call(rgb, "EnsureTexture", 16, 8);
                 Require(Get<Texture2D>(rgb, "tex") != null, "RGB buffers must be recreatable after stop.");

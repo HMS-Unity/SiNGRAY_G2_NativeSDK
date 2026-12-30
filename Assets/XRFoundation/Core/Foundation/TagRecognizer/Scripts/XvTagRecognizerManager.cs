@@ -70,6 +70,7 @@ namespace Singray.Foundation
             internal volatile bool Cancelled, Complete;
             internal bool NativeStarted;
             internal bool PollRgb;
+            internal object RgbOwner;
             internal float StartDeadline, NextPoll;
             internal double PreviousRgbTime, LastReadTime;
             internal int RgbWidth, RgbHeight;
@@ -114,6 +115,18 @@ namespace Singray.Foundation
         private static readonly XvAprilTag.TagArrayCallback rgbCallback = OnDetecterTags;
         private static Action<XvTagRecognizerManager> acquireRgb = m => m.XvCameraManager.AcquireCapture(XvCameraStreamType.ARCameraStream, m.rgbOwner);
         private static Action<XvTagRecognizerManager> releaseRgb = m => Singray.Foundation.XvCameraManager.ReleaseCapture(XvCameraStreamType.ARCameraStream, m.rgbOwner);
+        // The preview and recorder must keep their normal cadence when sharing RGB.
+        internal static bool IsExclusiveRgbReader
+        {
+            get
+            {
+                var s = activeSession;
+                return s != null && s.PollRgb && !s.Cancelled && s.Owners.Count == 1 &&
+                    XvCaptureLease.HasOwners(XvCameraStreamType.ARCameraStream) &&
+                    !XvCaptureLease.HasOtherOwners(XvCameraStreamType.ARCameraStream, s.RgbOwner);
+            }
+        }
+
         internal bool IsStarting => startRoutine != null || (session != null && session.PollRgb && !session.NativeStarted);
         // Delivery metadata for consumers that must not count the cached render-frame
         // dispatch as a new detection. Sequence is local to this native session;
@@ -322,6 +335,7 @@ namespace Singray.Foundation
                     {
                         // AcquireCapture queues a delayed stop/start. Register the native detector only
                         // after two successive frames prove the new RGB stream is running.
+                        started.RgbOwner = rgbOwner;
                         started.PollRgb = true;
                         started.StartDeadline = Time.realtimeSinceStartup + 10f;
                         XvCameraManager.onARCameraStreamFrameArrived.AddListener(started.ObserveRgb);

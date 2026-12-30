@@ -32,7 +32,27 @@ namespace Singray.Foundation
         
         private Texture2D tex = null;
        
-        private byte[] pixelBytes;
+        // Keep the native staging allocation out of the managed heap. A stream owns
+        // exactly one buffer, released on resize or stop even if native stop fails.
+        private sealed class FrameBuffer : SafeHandle
+        {
+            internal readonly int Length;
+            internal FrameBuffer(int length) : base(IntPtr.Zero, true)
+            {
+                Length = length;
+                SetHandle(Marshal.AllocHGlobal(length));
+            }
+            public override bool IsInvalid => handle == IntPtr.Zero;
+            protected override bool ReleaseHandle()
+            {
+                Marshal.FreeHGlobal(handle);
+                return true;
+            }
+        }
+
+        private FrameBuffer pixels;
+        private double nextTagRead, lastFresh, nextReport;
+        private int reads, uploaded, unavailable, stale;
 
         private double rgbTimestamp = 0;
         private int lastWidth = 0;
@@ -104,26 +124,30 @@ namespace Singray.Foundation
         public override void StopCapture()
         {
             needOpenCamera = false;
-            if (IsOpen)
-            {
-                needOpenCamera = false;
-
-                bool stopped = API.xslam_stop_rgb_stream();
-                MyDebugTool.LogDiagnostic("RGB", "stop", $"stopResult={stopped}", 0f);
-
-                isOpen = false;
-
-               
-            }
+            bool stop = IsOpen;
             isOpen = false;
-            ReleaseTexture();
+            int releasedBytes = pixels?.Length ?? 0;
+            try
+            {
+                if (stop) API.xslam_stop_rgb_stream();
+            }
+            finally
+            {
+                ReleaseTexture();
+                countTime = 0;
+                nextTagRead = nextReport = lastFresh = 0;
+                if (stop || releasedBytes != 0)
+                    Debug.Log($"[RGB-LIFE] stopped reads={reads} uploaded={uploaded} unavailable={unavailable} stale={stale} stagingReleased={releasedBytes}");
+                reads = uploaded = unavailable = stale = 0;
+            }
         }
 
         private void ReleaseTexture()
         {
             DestroyTexture(tex);
             tex = null;
-            pixelBytes = null;
+            pixels?.Dispose();
+            pixels = null;
             cameraData.tex = null;
             cameraData.texWidth = cameraData.texHeight = 0;
             lastWidth = lastHeight = 0;
@@ -169,20 +193,73 @@ namespace Singray.Foundation
         private void EnsureTexture(int width, int height)
         {
             if (tex != null && lastWidth == width && lastHeight == height) return;
-            byte[] nextPixels = new byte[checked(width * height * 4)];
-            Texture2D nextTexture = new Texture2D(width, height, TextureFormat.RGBA32, false);
-            try { nextTexture.Apply(); }
+            var nextPixels = new FrameBuffer(checked(width * height * 4));
+            Texture2D nextTexture;
+            try { nextTexture = new Texture2D(width, height, TextureFormat.RGBA32, false); }
             catch
             {
-                DestroyTexture(nextTexture);
+                nextPixels.Dispose();
                 throw;
             }
             ReleaseTexture();
             tex = nextTexture;
-            pixelBytes = nextPixels;
+            pixels = nextPixels;
             lastWidth = cameraData.texWidth = width;
             lastHeight = cameraData.texHeight = height;
         }
+        private bool ShouldRead(double now, bool tagOnly)
+        {
+            if (!tagOnly)
+            {
+                nextTagRead = 0;
+                countTime ^= 1;
+                return countTime != 0;
+            }
+            // The detector polls at 20 Hz. Never queue missed reads after a long frame.
+            if (now < nextTagRead) return false;
+            nextTagRead = Math.Max(now, nextTagRead + 0.05);
+            if (nextTagRead <= now) nextTagRead = now + 0.05;
+            return true;
+        }
+
+        private bool UploadFreshFrame(double now, bool tagOnly)
+        {
+            if (reads == 0) { lastFresh = now; nextReport = now + 2; }
+            reads++;
+            double stamp = rgbTimestamp;
+            var buffer = pixels;
+            var ptr = buffer.DangerousGetHandle();
+            try
+            {
+                if (!API.xslam_get_rgb_image_RGBA(ptr, tex.width, tex.height, ref stamp))
+                    unavailable++;
+                else if (double.IsNaN(stamp) || double.IsInfinity(stamp) ||
+                         (stamp <= rgbTimestamp && (stamp != 0 || rgbTimestamp > 0 || tagOnly)))
+                    stale++;
+                else
+                {
+                    tex.LoadRawTextureData(ptr, buffer.Length);
+                    tex.Apply(false, false);
+                    rgbTimestamp = stamp;
+                    lastFresh = now;
+                    uploaded++;
+                    return true;
+                }
+                return false;
+            }
+            finally
+            {
+                GC.KeepAlive(buffer);
+                if (now >= nextReport)
+                {
+                    nextReport = now + 2;
+                    string stats = $"[RGB-LIFE] tagOnly={tagOnly} reads={reads} uploaded={uploaded} unavailable={unavailable} stale={stale} ageMs={(now-lastFresh)*1000:F0}";
+                    if (now - lastFresh >= 1) Debug.LogWarning(stats);
+                    else Debug.Log(stats);
+                }
+            }
+        }
+
         public override void Update()
         {
 
@@ -256,6 +333,9 @@ namespace Singray.Foundation
                         ReadRgbCalibration();
                     }
 
+                    double now = Time.realtimeSinceStartupAsDouble;
+                    bool tagOnly = XvTagRecognizerManager.IsExclusiveRgbReader;
+                    if (!ShouldRead(now, tagOnly)) return;
                     int width = API.xslam_get_rgb_width();
                     int height = API.xslam_get_rgb_height();
 
@@ -271,28 +351,14 @@ namespace Singray.Foundation
                             }
                             catch (Exception e)
                             {
-
+                                MyDebugTool.LogError(e);
                                 return;
                             }
-
-                            lastWidth = width;
-                            lastHeight = height;
-                        }
-
-                        countTime++;
-
-                        if (countTime == 2)
-                        {
-                            countTime = 0;
-                            return;
                         }
                         try
                         {
-                            if (API.xslam_get_rgb_image_RGBA_Byte(pixelBytes, tex.width, tex.height, ref rgbTimestamp))
+                            if (UploadFreshFrame(now, tagOnly))
                             {
-                                tex.SetPixelData(pixelBytes, 0, 0);
-                                tex.Apply();
-
                                 cameraData.tex = tex;
 
                                 cameraData.parameter.timeStamp = rgbTimestamp;
@@ -330,10 +396,6 @@ namespace Singray.Foundation
 
                                 frameArrived?.Invoke(cameraData);
 
-                            }
-                            else
-                            {
-                                MyDebugTool.Log("Invalid texture");
                             }
                         }
                         catch (Exception e)
