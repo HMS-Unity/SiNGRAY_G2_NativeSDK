@@ -351,14 +351,31 @@ public class API : MonoBehaviour
     public static extern bool xslam_get_pose_confidence(ref double confidence);
     
 
+    // Native stream commands return void. Public bool/int methods retain the
+    // existing C# signatures: true/0 means the call returned without throwing.
+    // Only a valid sample or frame establishes that the sensor is producing data.
     // ** IMU **
     // start imu
-    [DllImport("xslam-unity-wrapper")]
-    public static extern int xslam_start_imu();
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_start_imu")]
+    internal static extern void RequestImuStart();
+
+    /// <returns>0 when the native call returns. Check sensor data separately.</returns>
+    public static int xslam_start_imu()
+    {
+        RequestImuStart();
+        return 0;
+    }
 
     // stop imu
-    [DllImport("xslam-unity-wrapper")]
-    public static extern int xslam_stop_imu();
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_stop_imu")]
+    internal static extern void RequestImuStop();
+
+    /// <returns>0 when the native call returns. Check sensor data separately.</returns>
+    public static int xslam_stop_imu()
+    {
+        RequestImuStop();
+        return 0;
+    }
     // Get the IMU data as array of Vector3 and the corresponding timestamp
     // Note: Initialize the array with a size of 3
     [DllImport("xslam-unity-wrapper")]
@@ -414,12 +431,26 @@ public class API : MonoBehaviour
     public static extern bool xslam_get_right_points([In, Out] Vector2[] points, ref int size);
 
     // Start stereo stream.
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_start_stereo_stream();
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_start_stereo_stream")]
+    internal static extern void RequestStereoStart();
+
+    /// <returns>true when the native call returns. Check sensor data separately.</returns>
+    public static bool xslam_start_stereo_stream()
+    {
+        RequestStereoStart();
+        return true;
+    }
 
     // Stop stereo stream.
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_stop_stereo_stream();
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_stop_stereo_stream")]
+    internal static extern void RequestStereoStop();
+
+    /// <returns>true when the native call returns. Check sensor data separately.</returns>
+    public static bool xslam_stop_stereo_stream()
+    {
+        RequestStereoStop();
+        return true;
+    }
 
 
 
@@ -464,12 +495,26 @@ public class API : MonoBehaviour
     public static extern bool xslam_get_rgb_image_YUV(System.IntPtr data, int width, int height, ref double timestamp);
 
     // Start RGB stream.
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_start_rgb_stream();
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_start_rgb_stream")]
+    internal static extern void RequestRgbStart();
+
+    /// <returns>true when the native call returns. Check sensor data separately.</returns>
+    public static bool xslam_start_rgb_stream()
+    {
+        RequestRgbStart();
+        return true;
+    }
 
     // Stop RGB stream.
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_stop_rgb_stream();
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_stop_rgb_stream")]
+    internal static extern void RequestRgbStop();
+
+    /// <returns>true when the native call returns. Check sensor data separately.</returns>
+    public static bool xslam_stop_rgb_stream()
+    {
+        RequestRgbStop();
+        return true;
+    }
 
 
     [DllImport("xslam-unity-wrapper")]
@@ -499,8 +544,15 @@ public class API : MonoBehaviour
     /// <param name="exposureGain">exposureGain Only valid in manual exposure mode, [0,255]</param>
     /// <param name="exposureTimeMs">exposureTimeMs Only valid in manual exposure mode    milliseconds</param>
     /// <returns></returns>
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_rgb_set_exposure(int aecMode, int exposureGain, float exposureTimeMs);
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_rgb_set_exposure")]
+    internal static extern void RequestRgbExposure(int aecMode, int exposureGain, float exposureTimeMs);
+
+    /// <returns>true when the native call returns. Check sensor data separately.</returns>
+    public static bool xslam_rgb_set_exposure(int aecMode, int exposureGain, float exposureTimeMs)
+    {
+        RequestRgbExposure(aecMode, exposureGain, exposureTimeMs);
+        return true;
+    }
 
     //RGBD
 
@@ -574,8 +626,15 @@ public class API : MonoBehaviour
     public static extern bool xslam_get_cloud_data_ex([In, Out] Vector3[] data);//The API data is already transformed and can be used directly
 
     // Start TOF stream.
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_start_tof_stream();
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_start_tof_stream")]
+    internal static extern void RequestTofStart();
+
+    /// <returns>true when the native call returns. Check sensor data separately.</returns>
+    public static bool xslam_start_tof_stream()
+    {
+        RequestTofStart();
+        return true;
+    }
 
 
 
@@ -587,17 +646,32 @@ public class API : MonoBehaviour
     public static extern void xslam_start_tofir_stream(int libmode, int resulution, int fps);
 
     // Stop TOF stream.
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_stop_tof_stream();
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_stop_tof_stream")]
+    internal static extern void RequestTofStop();
+
+    /// <returns>true when the native call returns. Check sensor data separately.</returns>
+    public static bool xslam_stop_tof_stream()
+    {
+        RequestTofStop();
+        return true;
+    }
     
     //Set ToF mode: 0 = DepthOnly, 1 = CloudOnly, 2 = DepthAndCloud, 3 = None, 4 = CloudOnLeftHandSlam
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_tof_set_steam_mode(int cmd);
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_tof_set_steam_mode")]
+    private static extern int SetTofModeNative(int cmd);
+    public static bool xslam_tof_set_steam_mode(int cmd) => SetTofModeNative(cmd) == 1;
 
 
 
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_tof_set_exposure(int aecMode, int exposureGain, float exposureTimeMs);
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_tof_set_exposure")]
+    internal static extern void RequestTofExposure(int aecMode, int exposureGain, float exposureTimeMs);
+
+    /// <returns>true when the native call returns. Check sensor data separately.</returns>
+    public static bool xslam_tof_set_exposure(int aecMode, int exposureGain, float exposureTimeMs)
+    {
+        RequestTofExposure(aecMode, exposureGain, exposureTimeMs);
+        return true;
+    }
 
     [DllImport("xslam-unity-wrapper")]
 
@@ -719,12 +793,26 @@ public class API : MonoBehaviour
     // ** Play Expert **
 
     // Enable speaker
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_start_speaker_stream();
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_start_speaker_stream")]
+    internal static extern void RequestSpeakerStart();
+
+    /// <returns>true when the native call returns. Check sensor data separately.</returns>
+    public static bool xslam_start_speaker_stream()
+    {
+        RequestSpeakerStart();
+        return true;
+    }
 
     // Disable speaker
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_stop_speaker_stream();
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_stop_speaker_stream")]
+    internal static extern void RequestSpeakerStop();
+
+    /// <returns>true when the native call returns. Check sensor data separately.</returns>
+    public static bool xslam_stop_speaker_stream()
+    {
+        RequestSpeakerStop();
+        return true;
+    }
 
     // Send small sound data (<= 7680 bytes) to device
     [DllImport("xslam-unity-wrapper")]
@@ -745,16 +833,25 @@ public class API : MonoBehaviour
     public static extern bool xslam_stop_slam_skeleton(int id);
     [DllImport("xslam-unity-wrapper")]
     public static extern int xslam_start_gesture();
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_stop_gesture(int source);
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_stop_gesture")]
+    private static extern int StopGestureNative();
+    // The native command stops the active gesture session without a source argument.
+    public static bool xslam_stop_gesture(int source) => StopGestureNative() != 0;
 
     [DllImport("xslam-unity-wrapper")]
     public static extern int xslam_start_dynamic_gesture();
     [DllImport("xslam-unity-wrapper")]
 
     public static extern bool xslam_stop_dynamic_gesture(int source);
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xslam_start_sony_tof_stream(int libmode, int resulution, int fps);
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_start_sony_tof_stream")]
+    internal static extern void RequestSonyTofStart(int libmode, int resulution, int fps);
+
+    /// <returns>true when the native call returns. Check sensor data separately.</returns>
+    public static bool xslam_start_sony_tof_stream(int libmode, int resulution, int fps)
+    {
+        RequestSonyTofStart(libmode, resulution, fps);
+        return true;
+    }
 
     [DllImport("xslam-unity-wrapper")]
     public static extern bool xslam_set_hand_config_path_s(string path);
@@ -831,11 +928,27 @@ public class API : MonoBehaviour
     [DllImport("xslam-unity-wrapper")]
     public static extern int xslam_start_gesture_ex_with_cb(xslam_gesture_callback cb);
 
-    [DllImport("xslam-unity-wrapper")]
-    public static extern int xslam_start_surface_callback(bool enableSuface, bool enableTexturing, xslam_surface_callback cb);
+    private static int lastSurfaceId;
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_start_surface_callback")]
+    private static extern int RegisterSurfaceNative([MarshalAs(UnmanagedType.I1)] bool enableSurface,
+        [MarshalAs(UnmanagedType.I1)] bool enableTexturing, xslam_surface_callback cb);
 
-    [DllImport("xslam-unity-wrapper")]
-    public static extern void xslam_enable_surface_reconstruction(bool enable);//Enable or disable mesh generation
+    public static int xslam_start_surface_callback(bool enableSuface, bool enableTexturing, xslam_surface_callback cb)
+    {
+        int id = RegisterSurfaceNative(enableSuface, enableTexturing, cb);
+        if (id >= 0) lastSurfaceId = id;
+        return id;
+    }
+
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_enable_surface_reconstruction")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal static extern bool SetSurfaceReconstruction([MarshalAs(UnmanagedType.I1)] bool enable, int callbackId);
+
+    // The compatibility entry controls the most recently registered surface.
+    public static void xslam_enable_surface_reconstruction(bool enable)
+    {
+        SetSurfaceReconstruction(enable, lastSurfaceId);
+    }
 
     [DllImport("xslam-unity-wrapper")]
     public static extern bool xslam_stop_skeleton_with_cb(int type, int id);
@@ -877,12 +990,20 @@ public class API : MonoBehaviour
     public static extern int xslam_detect_tags(string tagFamily, double size, ref TagData tagsArray, int arraySize);
 
     // stop fisheye detect
-    [DllImport("xslam-unity-wrapper")]
-    public static extern int xslam_stop_detect_tags();
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_stop_detect_tags")]
+    internal static extern void RequestTagStop();
+
+    /// <returns>0 when the native call returns. Check sensor data separately.</returns>
+    public static int xslam_stop_detect_tags()
+    {
+        RequestTagStop();
+        return 0;
+    }
 
     // start rgb detect
-    [DllImport("xslam-unity-wrapper")]
-    public static extern int xslam_start_rgb_detect_tags(string tagFamily, double size, ref TagData tagsArray, int arraySize);
+    // Start takes only family and size. Read detections with xslam_get_rgb_detect_tags.
+    public static int xslam_start_rgb_detect_tags(string tagFamily, double size, ref TagData tagsArray, int arraySize)
+        => xslam_start_rgb_detect_tags(tagFamily, size);
 
     [DllImport("xslam-unity-wrapper")]
     public static extern int xslam_start_rgb_detect_tags(string tagFamily, double size);
@@ -895,8 +1016,15 @@ public class API : MonoBehaviour
 
 
    // stop rgb detect
-   [DllImport("xslam-unity-wrapper")]
-    public static extern int xslam_stop_rgb_detect_tags();
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_stop_rgb_detect_tags")]
+    internal static extern void RequestRgbTagStop();
+
+    /// <returns>0 when the native call returns. Check sensor data separately.</returns>
+    public static int xslam_stop_rgb_detect_tags()
+    {
+        RequestRgbTagStop();
+        return 0;
+    }
 
 
     //fe
@@ -1044,23 +1172,28 @@ public class API : MonoBehaviour
 
 
 
-   
-    [DllImport("xslam-unity-wrapper")]
-    public static extern bool xv_get_sn(IntPtr sn, int bufferSize);
+
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xv_get_sn")]
+    private static extern void ReadSerialNative(IntPtr sn, int bufferSize);
+
+    public static bool xv_get_sn(IntPtr sn, int bufferSize)
+    {
+        if (sn == IntPtr.Zero || bufferSize < 2) return false;
+        Marshal.WriteByte(sn, 0, 0);
+        ReadSerialNative(sn, bufferSize);
+        Marshal.WriteByte(sn, bufferSize - 1, 0);
+        return Marshal.ReadByte(sn) != 0;
+    }
 
     public static string GetSerialNumber()
     {
-        //Allocate a buffer for the serial number 
-        int bufferSize = 128;
-        //Adjust size according to your needs 
+        const int bufferSize = 128;
         IntPtr buffer = Marshal.AllocHGlobal(bufferSize);
-        //Call the native function
-        xv_get_sn(buffer, bufferSize);
-        //Convert the result from IntPtr to a C# string
-        string serialNumber = Marshal.PtrToStringAnsi(buffer);
-        //Free the allocated memory 
-        Marshal.FreeHGlobal(buffer);
-        return serialNumber;
+        try
+        {
+            return xv_get_sn(buffer, bufferSize) ? Marshal.PtrToStringAnsi(buffer) : string.Empty;
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
     }
 
     // Legacy SDK version API retained for 4.1.1 compatibility.
