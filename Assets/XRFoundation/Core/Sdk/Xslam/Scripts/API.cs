@@ -748,6 +748,71 @@ public class API : MonoBehaviour
     public static extern bool readStereoDisplayCalibration(ref stereo_pdm_calibration calib);
 
 
+    [DllImport("xslam-unity-wrapper", EntryPoint = "xslam_get_display_calibration")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool ReadDisplayPairNative([In, Out] ref stereo_pdm_calibration calib);
+
+    /// <summary>Reads left (0) and right (1) display calibration without changing IPD or rendering.</summary>
+    internal static bool TryReadDisplayCalibration(out stereo_pdm_calibration calibration, out string error)
+    {
+        calibration = default;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        try
+        {
+            if (!xslam_ready())
+            {
+                error = "The device is not ready.";
+                return false;
+            }
+            // The wrapper may write the first eye before rejecting the second one.
+            var pair = new stereo_pdm_calibration { calibrations = new pdm_calibration[2] };
+            for (int i = 0; i < 2; i++)
+            {
+                pair.calibrations[i] = new pdm_calibration
+                {
+                    extrinsic = new ctransform { rotation = new double[9], translation = new double[3] },
+                    intrinsic = new pdm { K = new double[11] }
+                };
+            }
+            if (!ReadDisplayPairNative(ref pair))
+            {
+                error = "The device did not return a complete display calibration.";
+                return false;
+            }
+            if (!ValidDisplayPair(pair))
+            {
+                error = "Invalid stereo display parameters.";
+                return false;
+            }
+            calibration = pair;
+            error = null;
+            return true;
+        }
+        catch (EntryPointNotFoundException) { error = "Display calibration is unavailable in this SDK build."; }
+        catch (DllNotFoundException) { error = "The native calibration library is unavailable."; }
+#else
+        error = "Display calibration requires an Android device.";
+#endif
+        return false;
+    }
+
+    private static bool ValidDisplayPair(stereo_pdm_calibration pair)
+    {
+        bool Values(double[] data, int size) => data != null && data.Length == size &&
+            Array.TrueForAll(data, value => !double.IsNaN(value) && !double.IsInfinity(value));
+        bool Dimension(double value) => value > 0 && value <= int.MaxValue && value == Math.Truncate(value);
+
+        if (pair.calibrations == null || pair.calibrations.Length != 2) return false;
+        foreach (var eye in pair.calibrations)
+        {
+            var k = eye.intrinsic.K;
+            if (!Values(k, 11) || k[0] <= 0 || k[1] <= 0 || !Dimension(k[9]) || !Dimension(k[10]) ||
+                !Values(eye.extrinsic.rotation, 9) || !Values(eye.extrinsic.translation, 3)) return false;
+        }
+        return true;
+    }
+
+
     // ** CNN **
 
     [DllImport("xslam-unity-wrapper")]

@@ -2,6 +2,11 @@
 
 Development updates for the `dev/4.2` branch, starting October 6, 2026. Dates use Asia/Shanghai time. The version format is `4.2.0.x`, where the final component increments for each documented development update. These entries describe source snapshots, not certified device releases or published APKs. The October 6 baseline is assigned `4.2.0.1` retrospectively; its original files used earlier version labels.
 
+## 4.2.0.10 - December 30, 2026
+
+- Fixed a startup error when the eye center was calculated before both display records were available. The center camera now uses a complete stereo pair and retries incomplete reads.
+- Corrected the SDK and Android version labels. Existing C# signatures, prefab names, resource paths and the Android libraries from 4.2.0.7 are unchanged.
+
 ## 4.2.0.9 - December 30, 2026
 
 - Restored the IPD controls in System Settings. Adjustments update both eye positions and use the G2 non-root configuration path.

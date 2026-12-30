@@ -1,64 +1,59 @@
 using System;
-using System.Collections;
-using System.Collections.Generic;
-using TMPro;
 using UnityEngine;
 using Singray.Engine;
 
 public class XvCenterManager : MonoBehaviour
 {
-    const string TAG = "XvCenterManager";
-    Transform leftcam;
-    Transform rightcam;
+    private XvXRBaseDevice configuredDevice;
+    private float nextRead;
 
-    bool isReady = false;
-    API.stereo_pdm_calibration fed;
-    Vector3 eyecenterPos;
-    // Start is called before the first frame update
-    void Start()
+    private void OnEnable()
     {
-        if (transform.parent!=null)
-        {
-            leftcam = transform.parent.Find("LeftCamera");
-            rightcam = transform.parent.Find("RightCamera");
-        }
-        
+        configuredDevice = null;
+        nextRead = 0;
     }
 
-    // Update is called once per frame
     void Update()
     {
-        if (API.xslam_ready() && XvXRManager.SDK.GetDevice().isConnected && !isReady)
+        var device = XvXRManager.CurrentDevice;
+        if (device == null || !device.isConnected)
         {
-            bool b = XvXRAndroidDevice.readStereoDisplayCalibration(ref fed);
-            Debug.Log($"{TAG} readStereoDisplayCalibration:{b}");
-
-            Vector3 LeftdisplayPos = new Vector3((float)fed.calibrations[0].extrinsic.translation[0], -(float)fed.calibrations[0].extrinsic.translation[1], (float)fed.calibrations[0].extrinsic.translation[2]);
-            Vector3 RightdisplayPos = new Vector3((float)fed.calibrations[1].extrinsic.translation[0], -(float)fed.calibrations[1].extrinsic.translation[1], (float)fed.calibrations[1].extrinsic.translation[2]);
-
-            //Compute the binocular center position from the left and right display calibration positions
-            Vector3 normal = (RightdisplayPos - LeftdisplayPos).normalized;
-            float distance = Vector3.Distance(LeftdisplayPos, RightdisplayPos);
-            eyecenterPos = normal * (distance * 0.5f) + LeftdisplayPos;
-
-
-
-            Debug.Log($"{TAG} LeftdisplayPos:{Math.Round(LeftdisplayPos.x, 3)},{Math.Round(LeftdisplayPos.y, 3)},{Math.Round(LeftdisplayPos.z, 3)},leftcam pos:{Math.Round(leftcam.localPosition.x, 3)},{Math.Round(leftcam.localPosition.y, 3)},{Math.Round(leftcam.localPosition.z, 3)}");
-            Debug.Log($"{TAG} leftcam rot:{leftcam.localEulerAngles}");
-
-            Debug.Log($"{TAG} RightdisplayPos:{Math.Round(RightdisplayPos.x, 3)},{Math.Round(RightdisplayPos.y, 3)},{Math.Round(RightdisplayPos.z, 3)},rightcam pos:{Math.Round(rightcam.localPosition.x, 3)},{Math.Round(rightcam.localPosition.y, 3)},{Math.Round(rightcam.localPosition.z, 3)}");
-            Debug.Log($"{TAG} rightcam rot:{rightcam.localEulerAngles}");
-
-            transform.localPosition = eyecenterPos;
-            //Use the left optical module's rotation
-            transform.localEulerAngles = leftcam.localEulerAngles;
-
-            Debug.Log($"{TAG} centercam pos:{Math.Round(transform.localPosition.x, 3)},{Math.Round(transform.localPosition.y, 3)},{Math.Round(transform.localPosition.z, 3)}");
-            Debug.Log($"{TAG} centercam rot:{transform.localEulerAngles}");
-
-            isReady = true;
-
-
+            configuredDevice = null;
+            return;
         }
+        if (device == configuredDevice || Time.unscaledTime < nextRead) return;
+        nextRead = Time.unscaledTime + 0.25f;
+
+        var rig = transform.parent;
+        if (rig == null) return;
+        var leftcam = rig.Find("LeftCamera");
+        var rightcam = rig.Find("RightCamera");
+        if (leftcam == null || rightcam == null) return;
+
+        // Prefer the same pair as the renderer, including the active IPD.
+        var pair = device.GetFed();
+        if (!device.isReadFed || !XvXREye.ValidDisplay(pair))
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!API.xslam_ready()) return;
+            // Never index a partially populated pair after a failed native read.
+            bool read = false;
+            pair = default;
+            try { read = XvXRAndroidDevice.readStereoDisplayCalibration(ref pair); }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
+            if ((!read || !XvXREye.ValidDisplay(pair)) &&
+                !API.TryReadDisplayCalibration(out pair, out _)) return;
+#else
+            return;
+#endif
+        }
+
+        var left = pair.calibrations[0].extrinsic.translation;
+        var right = pair.calibrations[1].extrinsic.translation;
+        transform.localPosition = new Vector3((float)(left[0] + right[0]),
+            (float)-(left[1] + right[1]), (float)(left[2] + right[2])) * 0.5f;
+        transform.localRotation = leftcam.localRotation;
+        configuredDevice = device;
     }
 }
