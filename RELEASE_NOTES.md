@@ -2,6 +2,14 @@
 
 Development updates for the `dev/4.2` branch, starting October 6, 2026. Dates use Asia/Shanghai time. The version format is `4.2.0.x`, where the final component increments for each documented development update. These entries describe source snapshots, not certified device releases or published APKs. The October 6 baseline is assigned `4.2.0.1` retrospectively; its original files used earlier version labels.
 
+## Unreleased
+
+### December 31, 2026
+
+- Fixed an issue that could leave Plane Detection without depth data after switching from ToF Point Cloud.
+- Moved ToF shutdown off the Unity main thread. The Samples Hub waits for the sensor to be released before opening another sample that needs it.
+- Fixed a rendering stall when starting SpatialMesh. Head tracking may still pause briefly during initialization.
+
 ## 4.2.0.10 - December 30, 2026
 
 - Fixed a startup error when the eye center was calculated before both display records were available. The center camera now uses a complete stereo pair and retries incomplete reads.
