@@ -1,251 +1,232 @@
-# SiNGRAY G2 Native SDK: Demo and User Guide
+# SiNGRAY G2 Native SDK User Guide
 
-This guide covers the `dev/4.2` Unity project, its sample applications, and the workflow for building and running applications on SiNGRAY G2 devices. The configured product version is `4.2.0.2`, a development build. Hardware behavior must be verified on the target device and firmware.
+Use the **SDK Samples Hub** to explore 15 modules in one app. For a camera-only build, select **Viewer**. For hardware keys or camera calibration, build **KeyInput** or **Calibration** separately.
 
-For application interfaces, settings, events, and examples, see the [API Reference](API-Reference.md).
+[Project overview](../README.md) · [API reference](API-Reference.md) · [Release notes](../RELEASE_NOTES.md)
 
-For hardware-key setup, the key-input example, and MRTK button behavior, see [Keys and MRTK Buttons](Keys-and-Buttons.md). This includes checks for repeated actions when pressing and releasing hand-menu buttons.
+## Set up the project
 
-See the [Release Notes](../RELEASE_NOTES.md) for changes since October 6, 2026. The current Android version code is `2`; the SDK and application version are `4.2.0.2`.
-
-## 1. Development environment
-
-| Component | Project configuration |
+| Component | Configuration for SDK 4.2.0.11 |
 | --- | --- |
-| Unity Editor | `2022.3.62f3` |
-| Build target | Android |
-| Scripting backend | IL2CPP |
-| CPU architecture | ARM64 |
-| Minimum Android API | 30 |
-| Target Android API | 35 |
-| Android application identifier | `com.singray.ToFViewer` |
-| MRTK packages | 2.8.3, provided as local package archives |
-| Large binary storage | Git LFS for `.aar` and `.tgz` files |
+| Unity Editor | 2022.3.62f3 with Android Build Support, Android SDK and NDK Tools, and OpenJDK |
+| Android player | IL2CPP, ARM64, minimum API 30, target API 35 |
+| MRTK | 2.8.3, supplied as local packages under `Packages/MixedReality` |
+| Sample app | **singray SDK** · `com.singray.ToFViewer` |
 
-Install Android Build Support and the corresponding SDK, NDK, and OpenJDK through the Unity installation workflow. Use the recorded Editor version where available; validate any substitute version before adopting it for device builds. Git must be available for the Git-based package dependency in `Packages/manifest.json`.
-
-The editor version is recorded in `ProjectSettings/ProjectVersion.txt`; the package lock uses the `packages.unity.com` registry. This branch remains on Unity 2022, not Unity 6. Changing the Unity Hub language does not migrate a project or validate native SDK compatibility.
-
-## 2. Obtain the project
-
-With Git and Git LFS installed, run:
+Install Git and Git LFS. From a terminal, download the project and its binary dependencies.
 
 ```sh
 git lfs install
-git clone --branch dev/4.2 git@github.com:HMS-Unity/SiNGRAY_G2_NativeSDK.git
+git clone --branch dev/4.2 https://github.com/HMS-Unity/SiNGRAY_G2_NativeSDK.git
 cd SiNGRAY_G2_NativeSDK
 git lfs pull
 git lfs fsck
 ```
 
-The SSH command requires a GitHub SSH key configured for your account. HTTPS can also be used with the same repository and branch.
+Open the repository root in Unity Hub. Keep Git available while Unity resolves the packages listed in [the package manifest](../Packages/manifest.json). Wait for import to finish and resolve any Console errors before building.
 
-Open the repository root in Unity Hub. Wait for package resolution and asset import to complete before opening a scene or building. The MRTK archives under `Packages/MixedReality` must be actual binary files, not small text files containing LFS pointers.
+### Upgrade an existing project
 
-Keep an AAR and its `.meta` file together when replacing a native library. The metadata preserves Unity asset identity and Android import settings. Do not infer the native SDK version from the Unity application version: these are separate version identifiers.
+Update the SDK scripts, [Android manifest](../Assets/Plugins/Android/AndroidManifest.xml) and both Android libraries together. Keep the other plug-ins and their Android import settings in place. Keep the Unity `.meta` files with their assets. The two libraries are under `Assets/XRFoundation/Core/Sdk/`.
 
-## 3. Choose a demo entry point
+- `Xslam/Plugins/Android/xvsdk-release.aar`
+- `XR/Plugins/Android/xvxrlib-release.aar`
 
-Scene paths below are relative to `Assets/XRFoundation/SampleScenes/`.
+Review the [upgrade notes](../RELEASE_NOTES.md) if your app calls native functions directly. In particular, remove calls to the five retired `xv_irsphere_*` symbols before upgrading from a version earlier than 4.2.0.7.
 
-| Entry point | Scene path | Purpose |
-| --- | --- | --- |
-| Camera Viewer | `Viewer/Scenes/Viewer.unity` | Camera and sensor stream controls; the currently enabled build scene |
-| Sensor diagnostics | `Viewer/Scenes/Sensor.unity` | Sensor inspection and calibration-related controls |
-| SDK Samples Hub | `SDKSampleHub/Scenes/SDKSamples.unity` | Categorized navigation across feature modules |
-| MRTK2 | `MRTK2/Scenes/MRTK2.unity` | Mixed reality interaction example |
+## Build and install
 
-The checked-in Build Settings currently contain only the Camera Viewer scene. To launch another entry point, open **File > Build Settings**, add that scene, and place it first among enabled scenes. Opening a scene in the Editor does not automatically change the scene launched by a previously built APK.
+1. In Unity, open **File > Build Settings**, select **Android** and choose **Switch Platform** if needed. Confirm the player settings above.
+2. Choose **Singray > Toolkit > Build Scenes > SDKSamples**. The command builds the Hub and prints the APK path in the Console. For a single demo, choose its name from the same menu.
+3. Connect the G2, enable USB debugging and accept the computer authorization prompt. Run the commands below from the repository root, replacing the example filename with the generated name.
 
-### G2 standalone samples
+   ```sh
+   adb devices
+   adb install -r "build/SDKSamples_yyyyMMdd_HHmmss.apk"
+   ```
 
-Use **Singray > Toolkit > Build Scenes** in the Editor. QR Code and Device Info use the same prefabs in standalone scenes and the Hub. Some legacy scenes are inputs to the Hub generator.
+4. Open **singray SDK** from the headset launcher. Grant the permissions needed by the selected sample.
 
-| Build entry | Operation | Expected result |
-| --- | --- | --- |
-| QRCode | Select **Scan / Stop**, point at a QR code and select again to stop. | The first nonempty UTF-8 result appears as plain text. Links stay inactive. |
-| DeviceInfo | Select **IMU / Stop**, move the headset and stop sampling. | Motion readings refresh up to ten times per second. Editor values are simulated. |
-| Calibration | Select **Read and Save** after startup. | Check the logged JSON path under application storage. Inspect three RGB modes, ToF and camera indices 0 through 3. Legacy stereo fallback provides two cameras. |
-| Rgbd | Select a pixel on a target at a known distance. | Compare the headset-to-point distance in meters with a physical measurement. Invalid points clear the previous values. |
+The samples share an Android application identifier. Installing another sample with the same signing key replaces the installed build. Back up any files you need before removing a previous installation.
 
-### SDK Samples Hub
+### Select a scene manually
 
-The hub keeps a shared XR rig and instantiates feature module prefabs. Select a category, then a sample. Use the Home action to leave the active sample; Escape or Backspace also returns home when a sample is active. Where the left-hand menu is available, its controls include Samples, Home, Hide, and MR Recording.
+The supplied [Build Settings](../ProjectSettings/EditorBuildSettings.asset) enable **Viewer** and leave **TofPointCloud** disabled. For a manual Hub build, open `Assets/XRFoundation/SampleScenes/SDKSampleHub/Scenes/SDKSamples.unity`, use **Add Open Scenes**, and make it the only enabled scene. Choose **Build** to create an APK. Simply opening a Unity scene leaves the configured build order unchanged.
 
-The hub provides the following modules:
+## SDK Samples Hub
 
-| Category | Modules | Suggested verification |
-| --- | --- | --- |
-| Sensors & Cameras | Camera Viewer, RGBD, ToF Point Cloud, MR Video Capture | Start one feature, inspect its output, and stop it before switching |
-| Spatial Understanding | QR Code, Spatial Map, Spatial Mesh, Tag Recognizer | Use a textured environment and the appropriate marker or map data |
-| Interaction | Keyboard, Static Gesture, MRTK2 | Verify text entry, gestures, hand rays, and UI selection on hardware |
-| Media & System | Media Recorder, Device Info & IMU, System Settings | Verify recordings, motion samples and device settings |
+Select a category and then a module. Raise your left palm to access the menu. **Home** returns to the catalog and releases the active sample. **Hide** dismisses the catalog. Raise your palm and choose **Samples** to reopen it. With a keyboard connected, Escape or Backspace also returns home from a module.
 
-Additional feature scenes exist under the sample folders, including Bluetooth and Wi-Fi examples. Their presence does not guarantee support on every G2 hardware or firmware configuration.
-
-The Editor command **Singray > XR > SDK Samples > Rebuild Hub Scene** regenerates the hub and related assets. Use it when intentionally rebuilding the hub; save scene changes first. It is not required for a normal build of the checked-in hub.
-
-## 4. Build and install
-
-![Android Build Settings with the Viewer entry scene](images/android-build-settings.jpg)
-
-Actual Editor screenshot, October 7, 2026. The image illustrates scene selection and the Android target only. It does not show a successful build or sensor output from a device.
-
-1. Switch the active platform to Android in Build Settings.
-2. Confirm the entry scene and enabled scene order.
-3. Check Player Settings against the configuration table above.
-4. Connect the G2 device, enable USB debugging, and accept its computer authorization prompt.
-5. Use **Build And Run**, or build an APK and install it with ADB.
-
-```sh
-adb devices
-adb install -r path/to/SiNGRAY-G2.apk
-adb shell monkey -p com.singray.ToFViewer -c android.intent.category.LAUNCHER 1
-```
-
-Launch the application on the device and grant requested permissions needed by the selected feature. If installation reports an incompatible signing certificate, use the same signing configuration as the installed application or deliberately remove that installation after preserving its data.
-
-## 5. Use the sensor demos
-
-### Camera preview
-
-Start a single stream from the Viewer controls and confirm that its image changes with the physical scene. Viewer contains RGB, ToF depth, ToF infrared, MR preview, left/right fisheyes and additional **Fisheye 2 / Fisheye 3** panels. The Compute Unit panel is hidden; its underlying SDK API remains available. Actual stream availability depends on the device.
-
-The additional fisheyes occupy the former Compute Unit slot and the vacant middle-right slot; original panels retain their positions and sizes. Start/Stop controls operate each fisheye independently. On a four-camera G2, verify that all four previews show distinct physical views, then stop/restart one while the others continue. Channels 2/3 refuse unsupported calibration counts and report a ten-second first-frame timeout. ToF depth and IR previews are mirrored horizontally through their UV coordinates; raw frame data and metric coordinates are unchanged. Device rendering and physical button operation require hardware validation.
-
-Start with the configured RGB default of 1280 x 720 at 30 FPS and ToF QVGA at 30 FPS. The API exposes additional modes, but a mode must be supported by the connected hardware. Stop an active stream before changing settings and restarting it.
-
-### RGBD and point clouds
-
-Use the RGBD sample to exercise RGB pixel-to-3D queries. Queries use image pixel coordinates, not Unity screen coordinates; convert UI coordinates to the camera image dimensions first. Treat a failed query as unavailable data rather than a valid origin point.
-
-Use the ToF Point Cloud sample to inspect depth-derived geometry. Allow time for the first data frame and validate scale and orientation against a known scene. Display textures are previews and should not be treated as raw metric depth measurements.
-
-Point colors now show distance from the main viewing camera: warm yellow nearby, green in the middle, and bright blue farther away, with a fixed 0.5–5 m visualization range. Colors saturate outside that range; they are a visual aid, not confidence values or RGB texture colors. Without a `MainCamera`, the fallback reference is world origin. The `Color By Distance` Inspector option on `XvParticlesCloudPoint` can restore the original solid blue appearance. Particle size, sampling density, capture APIs, ASC data and all existing host layouts are unchanged. This shared script supplies the standalone scene, legacy menu, Hub and existing variants. Actual G2 visibility and performance remain to be tested.
-
-The reusable RGBD sample is `Assets/XRFoundation/SampleScenes/Rgbd/Prefabs/RgbdDemo.prefab`, with the `RgbdDemo` component. It contains the preview, selection marker, world-point sphere, and configured RGBD/camera services. Use it in an SDK-initialized XR scene; the prefab does not replace SDK initialization or the XR/input rig. `XvRgbdDemo` remains its compatibility base, so existing source references and component lookups continue to work.
-
-The standalone scene (`SampleScenes/Rgbd/Scenes/Rgbd.unity`), BaseScene RGBD entry, and Hub RGBD module retain their own original layouts. Existing hosts use their original preview and services, with the prefab's embedded replacements disabled. The Hub keeps its original simple preview without adding a 2D selection marker. Its module prefab is the Hub generator's RGBD source; no Hub UI rebuild is needed for this cleanup.
-
-Enabling RGBD starts capture automatically after SDK readiness (up to ten seconds). Arrow keys move the selection across the preview; the standalone/legacy marker shows that selection. The sample maps it to the actual incoming texture dimensions, including the retained preview material's double-axis flip and UV coordinates. A successful query moves only the world-point sphere. No frame, a frame older than two seconds, or an invalid result hides the sphere; an empty preview is not evidence of available RGB/depth. Duplicate timestamps do not refresh the stale-frame timeout.
-
-Disabling the demo removes its event handler, clears the borrowed preview texture, and releases RGBD capture. RGBD and camera-manager RGB/depth consumers share stream ownership; stopping one owner retains capture for the others. Match camera Start/Stop calls per manager instance, and test repeated entry/exit on hardware. Device pixel/world alignment and sensor timing remain pending until tested on G2.
-
-Starting the ToF Point Cloud demo now enables its drawing loop directly; pressing the Up Arrow key is no longer required to enable drawing. Pending native startup is cancelled when stopped. Leave the sample through Home and reopen it to verify repeated startup and cleanup.
-
-### Calibration diagnostics
-
-The `XvSensorCalibrationDump` component provides RGB, ToF, and stereo dump actions. Start the corresponding stream and wait for frames before requesting calibration. The component includes readiness checks and an eight-second default timeout. Its output is written to a text file; use the reported output path to retrieve it.
-
-Do not call low-level calibration reads before sensor initialization. The native implementation can fail outside the scope of managed exception handling.
-
-## 6. Spatial, interaction, and media demos
-
-**Spatial understanding:** Start the selected detection feature and inspect its visual output. For maps, save a map and use its returned path when loading it again. Observe completion events and the sample status rather than assuming that a save or load call completes immediately. Marker recognition requires the selected recognizer mode and suitable target data.
-
-**SpatialMap sample:** `SampleScenes/SpatialMap/Prefabs/SpatialMapDemo.prefab` contains configured map services, its original UI/feature-point display, and referenced sample objects. It requires an initialized SDK XR scene. Standalone, BaseScene and Hub hosts keep their original managers/environment and disable the embedded duplicates; the Hub generator reuses the configured module. Public APIs, original GUIDs, UI transforms and the `CslamMap.txt` content schema remain compatible.
-
-Create Map resets tracking to start scanning from a new origin. Enable FeaturePoint to inspect points, then use Save Map to request a `.bin` file. Wait for the native completion callback before another create/save/load operation. The sample records a map entry only when the callback corresponds to its pending path and the file exists with nonzero length. Raw status and quality are displayed without inventing a success threshold. Nonempty bytes alone do not establish native map-format validity or localization quality. Selecting an existing entry loads it and restores the associated named objects; matching similarity is a separate update, not Create Map progress. Empty files are omitted from the list without deleting the underlying files.
-
-Feature drawing reuses its particle array and no longer forces garbage collection each refresh; exit clears particles, scratch storage and scene event subscriptions. Managed validation covers request rejection, serialization, callback/path correlation, empty files, latest-value similarity updates and particle cleanup. The previously captured Create Map native pose-lock stall remains a hardware/vendor issue: these workflow guards must not be treated as proof of its resolution. Evidence: `Builds/SpatialMapFreeze_20261028_1501`; current cleanup evidence: `Builds/SpatialMapCleanup_20261030`.
-
-**SpatialMesh sample:** `SampleScenes/SpatialMesh/Prefabs/SpatialMeshDemo.prefab` contains the existing panel, arrow/line references and configured mesh services. Add it to an SDK-initialized XR scene with the existing hand-input/MRTK setup. It does not provide another XR rig. Standalone, BaseScene and Hub hosts bind their original services and disable the embedded duplicates; their original transforms, visibility, material, manual/automatic scan defaults and button wiring are retained. The Hub generator reuses its configured module.
-
-Use StartDetection/StopDetection to scan; pending startup can be cancelled by the same button. Render and Collider remain independent switches. Arrow and Line keep their original placement controls; Clear removes the respective annotations. Leaving the demo stops its scan and removes its annotations. Native reconstruction is shared across manager instances; the final active manager stops it. Direct native API calls bypass this ownership.
-
-The visualizer copies callback data into a latest-value queue per map ID and applies at most four surface updates each frame. It reuses the object and Mesh for repeated IDs, releases generated Mesh resources on destruction, and avoids creating material copies. Empty geometry removes the corresponding surface. Large surfaces use 32-bit indices; malformed payloads are rejected. Disabling the visualizer clears pending updates; already displayed geometry is retained until the visualizer's object is destroyed. `[MESH-LIFE]` logs report scan ownership, applied updates, pending IDs and render/collision states. Source/managed validation does not establish G2 scan fidelity, FPS, physical interaction or long-run memory behavior. Evidence: `Builds/SpatialMeshCleanup_20261030`.
-
-**TagRecognizer sample:** `SampleScenes/TagRecognizer/Prefabs/TagRecognizerDemo.prefab` contains the original recognition panel, configured camera/recognition services and four reference tag targets copied from the standalone sample. Add it to an SDK-initialized XR scene with the existing input/MRTK setup. It does not add an XR rig. `TagRecognizerDemo` derives from the retained `XvTagRecognizerDemo` compatibility type; the former sample script and prefab GUIDs are preserved. Existing host GameObject names stay unchanged; the renamed standalone prefab asset has the neutral root name `TagRecognizerDemo`.
-
-The standalone scene retains its unpacked UI variant, four targets, fisheye default and 0.3 m configured tag size. BaseScene and Hub retain their original panel instances, single target, stopped default and original size configuration; the new embedded service copies are disabled in these hosts. The Hub generator reuses its configured module. Existing UI transforms, materials, tag IDs/QR filters and persistent event wiring remain intact. Two disabled standalone measurement-line objects already have missing scripts; they are retained as a separate known issue, not removed during recognition cleanup.
-
-Select `RGB_QRCode`, `RGB_Apriltag` or `FishEye_Apriltag`, and set the actual printed tag size in meters using the existing size buttons/custom value. AprilTag uses the `36h11` family. The QR target filter keeps substring matching; an empty filter accepts any nonempty QR content. Invalid/empty sizes retain the previous value. `StopTagDetector` stops recognition and clears detector snapshots. Per-target Start/Stop keeps its original pose-freeze behavior. Found/Lost UnityEvents keep continuous delivery; their configured visual actions decide whether a target remains visible when tracking is lost.
-
-Recognition waits for SDK readiness (ten-second timeout). RGB consumers acquire/release their own shared camera occupancy. Identical manager configurations share a native session; a manager cannot change a session still owned by another manager. Fisheye polling runs on a stored background thread at up to 50 queries/second; stop cancels publication immediately and lets the current native call finish without joining it on the Unity main thread. A new mode waits for that native cleanup. If a native call never returns, the new start times out and retains the stop gate rather than overlapping detectors.
-
-Native results are copied and delivered once per render frame on the Unity main thread. Empty results and snapshots older than two seconds produce Lost updates; stopping/disabling clears the local result and releases this manager's occupancy. QR text is decoded up to the first NUL byte. `[TAG-LIFE]` logs include requested/started/stopped modes, worker completion, result batches, freshness and Found/Lost transitions. Batch count is not measured sensor FPS. Native callback ordering after stop, physical tag/QR pose accuracy, repeated transitions, device FPS and long-run memory still require G2 verification. Evidence: `Builds/TagRecognizerCleanup_20261030`.
-
-**StaticGesture sample:** `SampleScenes/StaticGesture/Prefabs/StaticGestureDemo.prefab` contains the original left/right labels and a configured gesture manager. Add it to an SDK-initialized XR scene with its existing hand-input provider; it does not create another hand tracker, XR rig or camera stream. `StaticGestureDemo` derives from the retained `XvStaticGestureDemo` compatibility type. The original script/prefab GUIDs are preserved, while existing standalone/BaseScene/Hub instance names and layouts stay unchanged. These hosts bind their original manager and disable the newly embedded duplicate; the Hub generator reuses its configured module.
-
-The original labels show the native left/right gesture names, including the legacy `UNKONOW` spelling for unknown/untracked data. All ten gesture codes map independently: GRAB, Point, VICTORY, Three, Four, OpenHand, Call, Rock, Thumb and Pinch. The five latter mappings that incorrectly reused Four are corrected. Each manager samples each hand once per rendered frame, so multiple consumers read the same down/held/up state without consuming its edge. Held state is true on the first press frame. Missing/short status arrays, invalid codes and hands not marked tracked return unknown; losing a tracked hand releases its held gesture once. This uses the existing native provider's validity flags rather than adding a new tracking provider or timestamp policy.
-
-The numeric 0–9 keyboard shortcuts remain available for both hands' press-state simulation; the displayed current gesture still reflects native hand input. Disable and application pause clear local held/edge/double-click state; reenable/resume begins a fresh state. `GestureState.GetDoubleClick()` retains its short release-gap behavior. The sample logs `[GESTURE-LIFE]` enable/disable, down/up edges and current hand states with a five-second heartbeat. Physical recognition, tracking-loss timing, hand rays, pause/resume and repeated scene transitions still require G2 verification. Evidence: `Builds/StaticGestureCleanup_20261030`.
-
-**KeyInput sample:** Open `SampleScenes/KeyInput/Scenes/KeyInput.unity`. This standard SDK XR host contains an Editor-visible world-space panel with connection/mapping status, per-key held/last-action/click state, rotary totals and ten recent events. The reusable `SampleScenes/KeyInput/Prefabs/KeyInputDemo.prefab` contains the panel and `SingrayKeyInput`, not another XR rig. Add only that prefab when integrating into an existing initialized SDK scene.
-
-The default profile maps Confirm, Back, VolumeUp, VolumeDown and rotary ticks. KnobButton/Adjustment are optional semantic keys that require an explicit custom mapping; the sample does not invent native raw codes for them. Editor simulation buttons use the same queued SDK API and are hidden on Android. Clear Log does not cancel input or change application state. The demo itself requests neither app exit nor system-volume changes; OS/Launcher key policies remain outside the sample. Existing public input APIs and the original scene GUID are retained. The legacy OnGUI diagnostic component remains available separately.
-
-Generate the assets through `Singray > Input > Build Standard Key Input Demo` (or the retained Create Key Input Example Scene menu). Build a single-scene APK through `Singray > Toolkit > Build Scenes > KeyInput`. The SDK Samples Hub layout has not been rebuilt or given a new menu entry in this change. Physical device keys, rotary direction, MRTK near/far clicks and native initialization remain hardware verification items.
-
-**MRTK2 interaction:** Use the supplied rig and configured input providers. Verify near interaction, hand rays, and UI activation independently on the device. Avoid adding a second XR rig or EventSystem when incorporating a sample into another scene.
-
-**Recording:** Start capture, wait for a camera frame, then record. Stop recording and wait for the completion callback or the hub's saved-path status before leaving the application. In the hub, MR Recording toggles recording and reports its output path after saving.
-
-**MRVideoCapture sample:** `SampleScenes/MRVideoCapture/Prefabs/MRVideoCaptureDemo.prefab` now contains the existing preview UI, configured SDK services, and sample environment. Import it into an SDK-initialized XR scene; it does not replace the XR rig or native initialization. The standalone scene, BaseScene entry and Hub module bind their existing camera/services/environment and disable the added embedded copies, retaining their original layouts. The Hub generator reuses the configured module prefab.
-
-Use the original Start/Stop preview controls. A preview appears only after a real RGB frame with usable calibration arrives. The SDK retains each host's BGVideo/XvBGVideo background-layer configuration. While this optional demo is active, its renderable panel parts and Canvas use the built-in UI layer and MR compositors exclude that layer, preventing the preview panel from appearing in its own output. The interaction roots and original transforms stay in place; disabling the demo restores its original rendering layers. SDK compositors used without this demo retain their configured UI capture behavior. The `OnlyCamera`, `OnlyUnityScene` and `MR` capture modes remain available; Unity-only mode can render without an RGB frame.
-
-Photography and recording continue to use the shared SDK recording menu/API; this cleanup adds no buttons. Recording requests wait up to ten seconds for usable compositor content, then cancel on timeout. Screenshots wait for a newer frame and end-of-frame compositing. Wait for saved-path callbacks; failure/cancellation returns a null photo path. Output textures are borrowed: do not destroy them, and reacquire after stop/restart. Their configured output size remains stable while retained by a native consumer such as RTSP; incoming calibration updates do not change the interface layout.
-
-MR cleanup validation passed 1556 layout/reference checks and 35 runtime checks, including synthetic RGB/virtual/MR renders, first-frame gates, shared ownership, pending-start cancellation and JPG encode/file/decode. Physical alignment, controller operation, native MP4 video/audio, RTSP, FPS and repeated device transitions still require G2 testing. Development evidence is under `Builds/MRCleanup_20261030`.
-
-**RTSP** controls are hidden in the Hub pending playback verification.
-
-**System settings:** Test brightness, volume, and other supported settings on the device. The product-level brightness API clamps requests to levels 1 through 9.
-
-## 7. Integrate the SDK into an application
-
-Use `Singray.G2.SingrayG2Manager` for the product-facing camera, point-cloud, RGBD, IMU, event, and brightness interfaces. Use the Foundation feature managers for functionality beyond that facade, following the matching sample's Inspector configuration and lifecycle.
-
-1. Start from a working sample scene with its XR rig and input configuration.
-2. Resolve `SingrayG2Manager.Instance` from a Unity lifecycle method on the main thread.
-3. Wait for `IsSdkReady` before requesting native data.
-4. Apply sensor settings, subscribe to events, and start the required stream.
-5. Process data without retaining backend-owned textures or buffers as immutable snapshots.
-6. Unsubscribe and stop the features your component owns when it is disabled.
-
-The manager can persist across scene changes. Coordinate stream ownership across consumers so that one component does not stop a stream still required by another.
-
-## 8. Editor simulation and device verification
-
-`Auto` mode uses simulation in the Unity Editor and non-Android players, and the native backend in an Android player. Simulation applies to the `Singray.G2` facade; legacy Foundation samples that call native APIs directly are not automatically simulated.
-
-Synthetic RGB previews use 512 x 288 textures, while simulated ToF previews use 320 x 240 textures. Frame metadata can describe a different configured resolution. Simulation is useful for UI wiring, lifecycle handling, and application flow. It does not establish native library compatibility, calibration accuracy, tracking quality, or device performance.
-
-For each release candidate, record the device and firmware, APK version, native library hashes, and results for startup, stream start/stop, scene transitions, interaction, and recording. Repeat device testing after replacing an AAR.
-
-### Device regression checklist
-
-The following failures were reported for `SDKSamples`. Code corrections are included, but all hardware results below remain **pending**. Managed compilation and parser checks cannot validate native frame delivery or rule out a native crash.
-
-| Sample | Test procedure | Expected result | Hardware status |
-| --- | --- | --- | --- |
-| RGBD | Open the sample (capture starts automatically); move the device; use arrow keys to select center, corners, and nearby objects; exit/re-enter; verify another RGB/depth consumer survives RGBD stop | Original layout, live RGB preview, selected image point matching the world sphere when valid, no stale sphere when data is unavailable, correct shared-stream cleanup | Pending |
-| ToF Point Cloud | Start the module's point-cloud controls without keyboard input; view nearby geometry; stop and restart | Visible, updating points with plausible scale and orientation | Pending |
-| QR Code | Scan a known code and remove it, then stop and restart | Text matches the code and clears when results expire |
-| Spatial Map | Start scanning; toggle feature points; save, await completion, then load the saved path | No crash; valid map file and completion events; feature points when available | Pending |
-
-For every row, record the APK commit, device model, firmware, settings, and pass/fail result. Capture device screenshots or video for visible output and logcat for errors. Repeat entry/exit and application pause/resume. If a startup readiness timeout appears, investigate device initialization before treating missing output as a rendering problem.
-
-Runtime and Editor C# compilation passed with existing warnings. The RGBD cleanup separately passed 187 layout/reference assertions across all three hosts and 47 runtime assertions with a simulated native backend, including actual frame sizes, preview UV/material mapping, shared-stream ownership, invalid-point hiding, batch-buffer tail preservation, and teardown. A standalone RGBD APK compiled successfully. These checks do not establish native pixel/world alignment or the hardware results above. RGBD evidence and build/install records are retained under `Builds/RgbdCleanup_20261030` in the development workspace.
-
-## 9. Troubleshooting
-
-| Symptom | What to check |
+| Category | Modules |
 | --- | --- |
-| Missing AAR or package archive | Run `git lfs pull` and `git lfs fsck`; resolve any LFS quota or authentication error |
-| Unity package resolution failure | Confirm local MRTK archives exist and the Git dependency can be resolved |
-| APK opens an unexpected scene | Review enabled scene order in Build Settings and rebuild |
-| No native frames in the Editor | Use facade simulation or run the native sample on the device |
-| Sensor has no output on hardware | Check SDK readiness, feature support, permissions, settings, and competing stream owners |
-| `DllNotFoundException` or `EntryPointNotFoundException` | Check ARM64 import settings and compatibility between C# bindings and the installed AAR |
-| Missing or duplicate hand rays | Compare rig, input providers, and EventSystem configuration with the supplied MRTK2 scene |
-| Recording produces no file | Wait for frame readiness and the stop callback; inspect the reported path and device logs |
+| Sensors & Cameras | [Camera Viewer](#camera-viewer), [RGBD](#rgbd), [ToF Point Cloud](#tof-point-cloud), [MR Video Capture](#mr-video-capture) |
+| Spatial Understanding | [QR Code](#qr-code), [Spatial Map](#spatial-map), [Spatial Mesh](#spatial-mesh), [Tag Recognizer](#tag-recognizer), [Plane Detection](#plane-detection) |
+| Interaction | [Keyboard](#keyboard), [Static Gesture](#static-gesture), [MRTK2](#mrtk2) |
+| Media & System | [Media Recorder](#media-recorder), [Device Info & IMU](#device-info--imu), [System Settings](#system-settings) |
 
-Capture logs while reproducing a device problem:
+The hand menu also provides [MR recording](#media-recorder) and [RTSP streaming](#rtsp-streaming). Stop these actions explicitly when finished. When switching between depth features, wait for the current sensor to stop before starting another scan.
 
-```sh
-adb logcat -v time > singray-device.log
-```
+## Sensors & Cameras
 
-Stop capture with Ctrl+C. Include the exact scene, reproduction steps, device firmware, and relevant error messages when reporting a problem.
+### Camera Viewer
+
+Open **Sensors & Cameras > Camera Viewer**. Use **StartCapture** and **StopCapture** on the panel for each stream. Start one stream at a time so you can identify each view.
+
+- **RGB** shows the color camera. Select a resolution to start or switch the preview. Wait for **Actual** to match **Requested** and the timestamp to advance.
+- **ToF Depth** and **ToF IR** show depth and infrared data. Start both, then stop either one to keep the other running. The default ToF request is QVGA at 30 FPS.
+- **Fisheyes** provide left and right views plus **Fisheye 2** and **Fisheye 3** on supported devices. Each view has independent controls.
+- **MR** combines the color camera with virtual content. Stop MR and any other RGB consumers before changing the RGB resolution.
+
+| RGB setting | Values |
+| --- | --- |
+| Viewer preset | 1920 × 1080 at 30 FPS |
+| Viewer buttons | `640x480`, `1280x720`, `1920x1080`, `3840x2160` |
+| Product API default | 1280 × 720 at 30 FPS |
+| Additional API modes | 320 × 240 and 2560 × 1920, subject to device support |
+
+RGB frame rate is a configuration value. The camera determines the actual capture rate. At 4K, the SDK scales the available 16:9 camera intrinsics for projection. Use a lower resolution if the preview falls behind head movement.
+
+### RGBD
+
+Wait for the RGB preview to appear. Use the directional controls to move the selection to a visible surface. The panel reports the image pixel, world coordinates and **Headset distance** in meters. The sphere marks the recovered 3D point. Distance is measured from the viewing camera to that point. If the frame expires or no depth is available, select a different surface and wait for the marker to return.
+
+### ToF Point Cloud
+
+Start point capture and look at nearby objects. With **Color By Distance** enabled, points range from yellow nearby through green to blue farther away. The color scale covers 0.5 to 5 meters. Stop capture before opening Plane Detection or Spatial Mesh.
+
+### MR Video Capture
+
+Choose **Start** and wait for a live camera image with virtual objects overlaid. Choose **Stop** to end the preview. To save a clip, use [MR recording](#media-recorder).
+
+## Spatial Understanding
+
+### QR Code
+
+Select **Scan / Stop** and hold the code in view. The first accepted nonempty result appears as plain text. Links stay inactive. The display returns to scanning when the result expires. Select **Scan / Stop** again to release the camera.
+
+### Spatial Map
+
+1. Choose **Create Map** to reset tracking and establish a new origin. Allow tracking to resume before moving.
+2. Look around a textured area. Enable **FeaturePoint** to see the features collected during mapping.
+3. Choose **Save Map** and wait for the saved entry to appear before starting another operation.
+4. Select an existing entry to load its map. Look at the original surroundings to help the device localize. The similarity indicator describes localization against the saved map.
+
+### Spatial Mesh
+
+Choose **StartDetection** to scan and **StopDetection** to end or cancel the scan. **Render** controls mesh visibility. **Collider** independently controls collision geometry. Use **Arrow** or **Line** for annotations and the corresponding **Clear** control to remove them.
+
+### Tag Recognizer
+
+Choose a printed AprilTag from the `36h11` family. Set its physical size with a centimeter preset or enter the size in meters. For an 8 cm tag, enter `0.08`. Select **FishEye_Apriltag** or **RGB_Apriltag** and hold the entire tag in view. For the RGB detector, allow time for two fresh camera frames. Use **RGB_QRCode** for QR targets. Select **StopTagDetector** to end recognition.
+
+### Plane Detection
+
+Choose **Start scan** and slowly look across a floor, tabletop or wall. Switch between **Fill planes** and **Outlines**. **Hide planes** and **Show planes** control visibility while scanning continues. Choose **Stop scan** to clear the geometry and release the depth sensor.
+
+This Hub sample uses ToF reconstruction. The legacy `XvPlaneManager` API remains unavailable.
+
+## Interaction
+
+### Keyboard
+
+Select **Open Keyboard** and type a short message. The Hub uses the MRTK **NonNativeKeyboard**. To work with the SDK's separate keyboard example, build **Keyboard** from the Unity menu.
+
+### Static Gesture
+
+Hold one hand in view, make a gesture and read the corresponding left or right label. Repeat with the other hand. In the Editor, number keys 0 through 9 simulate press states. The current gesture label uses native tracking.
+
+### MRTK2
+
+Aim a hand ray at a control and pinch to select it. Move closer and press a near-interaction control directly. When reusing the sample, keep a single XR rig and input system.
+
+## Media & System
+
+### Media Recorder
+
+Use the recording controls to capture a screenshot or record a video. In the Hub hand menu, select **Start Recording** and wait for the MR camera. **Cancel Recording** cancels preparation. Select **Stop Recording** to finish and wait for the saved path before exiting. A screenshot also needs a fresh camera frame.
+
+### RTSP streaming
+
+1. Connect the G2 and the receiving computer to the same network. Select **Media & System > Start RTSP** or use **Start Streaming** in the hand menu. Both controls operate the same session. Press either control only once while it starts.
+2. Wait for the app to display the stream address. In VLC, choose **Media > Open Network Stream** and open the displayed URL, in the form `rtsp://<G2-IP>:8554/stream/0`.
+3. Select **Stop RTSP** in the catalog or **Stop Streaming** in the hand menu to end the session. To reconnect, start streaming again, wait for the URL and reopen it in the player.
+
+The endpoint carries MR video only. Streaming stops when the app pauses. Recording and streaming share the MR camera, so stop both before changing the RGB resolution.
+
+### Device Info & IMU
+
+Read the device model, SDK version and active runtime mode. Select **IMU / Stop**, gently turn the headset and watch the motion readings change. The panel refreshes up to ten times per second. Select the same control to stop.
+
+### System Settings
+
+Use the plus and minus controls to adjust brightness, volume, lens tint or interpupillary distance (IPD).
+
+| Setting | What to expect |
+| --- | --- |
+| Brightness | The settings manager accepts levels 0–9. The product API `SetDisplayBrightness` accepts 1–9. |
+| Volume | Each press changes one step. The maximum comes from the device. |
+| Electrochromic | Levels 0–7 control lens tint. The displayed level is cached. |
+| IPD | Each press changes 1 mm within 55–75 mm. Wait for stereo calibration to finish before making another adjustment. |
+
+For IPD, **XR only** indicates a rendering adjustment. **Saved** indicates a verified shared value. **App only** keeps the value in the current app without additional storage permission. **Not saved** indicates that persistence failed. The SDK can restore the saved setting after resume or reconnection. See [IPD application and persistence](API-Reference.md#ipd-application-and-persistence) for the relationship between saved settings and eye separation.
+
+## Standalone samples
+
+Use **Singray > Toolkit > Build Scenes** to build a sample directly. The paths below are relative to `Assets/XRFoundation/SampleScenes/`.
+
+| Menu item | Scene |
+| --- | --- |
+| SDKSamples | `SDKSampleHub/Scenes/SDKSamples.unity` |
+| Viewer | `Viewer/Scenes/Viewer.unity` |
+| Rgbd | `Rgbd/Scenes/Rgbd.unity` |
+| TofPointCloud | `TofPointCloud/Scenes/TofPointCloud.unity` |
+| MRVideoCapture | `MRVideoCapture/Scenes/MRVideoCapture.unity` |
+| QRCode | `QRCode/Scenes/QRCode.unity` |
+| SpatialMap | `SpatialMap/Scenes/SpatialMap.unity` |
+| SpatialMesh | `SpatialMesh/Scenes/SpatialMesh.unity` |
+| TagRecognizer | `TagRecognizer/Scenes/TagRecognizer.unity` |
+| Keyboard | `Keyboard/Scenes/Keyboard.unity` |
+| StaticGesture | `StaticGesture/Scenes/StaticGesture.unity` |
+| MRTK2 | `MRTK2/Scenes/MRTK2.unity` |
+| MediaRecorder | `MediaRecorder/Scenes/MediaRecorder.unity` |
+| DeviceInfo | `DeviceInfo/Scenes/DeviceInfo.unity` |
+| SystemSetting | `SystemSetting/Scenes/SystemSetting.unity` |
+| KeyInput | `KeyInput/Scenes/KeyInput.unity` |
+| Calibration | `Calibration/Scenes/Calibration.unity` |
+| Gaze | `Gaze/Scenes/Gaze.unity` |
+| IRToWorld | `IRToWorld/Scenes/IRToWorld.unity` |
+
+The Hub creates Plane Detection from the ToF reconstruction sample and offers RTSP as an action. Neither has a dedicated **Build Scenes** command. For a standalone streaming scene, open [RTSPStreamer](../Assets/XRFoundation/SampleScenes/RTSPStreamer/Scenes/RTSPStreamer.unity) and follow the [manual build steps](#select-a-scene-manually).
+
+### KeyInput
+
+Press and release Confirm, Back or a volume key, then turn the rotary control. The panel shows the mapping, held state, click count, rotary totals and recent events with raw type and state. **Clear Log** clears the history. The Editor provides simulation buttons. KnobButton and Adjustment need explicit mappings in a custom profile. See [Keys and MRTK Buttons](Keys-and-Buttons.md).
+
+### Calibration
+
+Choose **Read and Save** after the device is ready. Keep the sensors available until the operation finishes. Look for the `[Calibration]` entry in the Android log. It gives the path to `camera_calibration_*.json` under `Application.persistentDataPath`. Inspect the status for each section before using the data.
+
+The [calibration report](API-Reference.md#calibration-reads) covers RGB at 1920 × 1080, 1280 × 720 and 640 × 480, ToF and up to four fisheye cameras indexed 0–3. When SEUCM is unavailable, the legacy Unified and PDM readers cover the stereo pair. The 4K preview uses scaled intrinsics.
+
+## Editor simulation and integration
+
+In `Auto` mode, `Singray.G2.SingrayG2Manager` uses simulation in the Editor and native services in an Android player. Synthetic preview textures are 512 × 288 for RGB and 320 × 240 for ToF. Configured frame metadata may differ. Foundation samples that call native libraries directly require the device.
+
+1. Start from a sample with the required XR and MRTK components. Keep one active XR rig. The [XvXRManager](../Assets/XRFoundation/Core/Sdk/XR/Resources/XvXRManager.prefab) and [XvXRInput](../Assets/XRFoundation/Core/Sdk/XR/Resources/XvXRInput.prefab) prefabs are in `Assets/XRFoundation/Core/Sdk/XR/Resources/`. Preserve their names and paths. If your scene already has an initialized rig, add the feature prefab and assign its manager references in the Inspector.
+2. Resolve `SingrayG2Manager.Instance` on the Unity main thread. Wait for `IsSdkReady`, apply settings, subscribe to frame events and start capture.
+3. Use image coordinates for RGBD queries. Copy data you need to retain from SDK-owned textures or buffers.
+4. On disable, unsubscribe and stop the streams your component owns. When restarting, acquire the new texture reference.
+
+See the [API reference](API-Reference.md) for stream settings, events and Foundation managers.
+
+## Troubleshooting
+
+| Symptom | Action |
+| --- | --- |
+| Unity cannot import a package or Android library | Run `git lfs pull` and `git lfs fsck`. Confirm the `.tgz` and `.aar` files contain binaries and Git is available to Unity. |
+| The wrong sample opens | Build **SDKSamples** explicitly or check the first enabled scene. Install the newly generated APK. |
+| Android rejects the update | Check the application identifier and signing key against the installed app. |
+| RGB is busy or the resolution stays unchanged | Stop MR preview, recording and streaming. Select the desired resolution again. If no frame arrives within ten seconds, try a lower mode. |
+| A depth module is waiting for the sensor | Stop the previous capture, return Home and allow shutdown to finish. Reopen the module when the sensor is free. |
+| VLC cannot connect | Wait for the displayed URL, check network reachability on port 8554 and reopen the stream after each restart. |
+| A setting or camera works differently in the Editor | Check the runtime mode and run the Android build on the G2 with the required permissions. |
