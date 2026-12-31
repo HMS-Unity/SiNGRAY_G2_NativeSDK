@@ -52,6 +52,7 @@ double prediction = 0.016;
 
 void Update()
 {
+    if (Singray.Foundation.XvSpatialMapManager.PoseReadsPaused) return;
     if(API.xslam_ready()){
       if(API.xslam_get_pose_prediction(_poseData,ref timestamp,prediction)){
 

@@ -138,6 +138,14 @@ namespace Singray.Engine
             // float [] pose = AndroidEvent.GetPose();
             //Read the latest glasses pose via Java getCurrentPose()
 
+            // Keep the last head transform without marking it as a fresh pose.
+            if (Singray.Foundation.XvSpatialMapManager.PoseReadsPaused)
+            {
+                currentPoseValid = renderSourcePoseValid = false;
+                ProcessEvents();
+                return;
+            }
+
             long currTimestamp = 0;
             long predTimestamp = 0;
             bool poseOk = getCurrentTwoPoseWithTimesResult(

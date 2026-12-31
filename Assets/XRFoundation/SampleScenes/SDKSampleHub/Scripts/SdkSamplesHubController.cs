@@ -531,26 +531,26 @@ namespace Singray.Foundation.SampleScenes
                 yield break;
             }
 
-            if (UsesTofOrMap(nextModuleId) && PlaneScanner.HoldsTof)
+            if (UsesTofOrMap(nextModuleId) && SensorBusy)
             {
-                SetStatus("Waiting for plane scanning to stop...");
+                SetStatus("Waiting for the depth sensor...");
                 float deadline = Time.realtimeSinceStartup + 5f;
                 float retryAt = Time.realtimeSinceStartup + 1f;
-                PlaneScanner.RetryFailedStop();
-                while (PlaneScanner.HoldsTof && Time.realtimeSinceStartup < deadline)
+                RetrySensorRelease();
+                while (SensorBusy && Time.realtimeSinceStartup < deadline)
                 {
                     if (Time.realtimeSinceStartup >= retryAt)
                     {
-                        PlaneScanner.RetryFailedStop();
+                        RetrySensorRelease();
                         retryAt = float.PositiveInfinity;
                     }
                     yield return null;
                 }
-                if (PlaneScanner.HoldsTof)
+                if (SensorBusy)
                 {
-                    Debug.LogWarning($"[SDK Hub] Plane scanner still owns ToF. Deferred {nextModuleId}.", this);
+                    Debug.LogWarning($"[SDK Hub] ToF release pending. Deferred {nextModuleId}. camera={TofTransitions.CameraActive} mesh={TofTransitions.MeshActive} plane={PlaneScanner.HoldsTof} queued={TofTransitions.Pending}", this);
                     SetSampleMode(false);
-                    SetStatus("Plane scanner is still stopping. Try again shortly.");
+                    SetStatus("Depth sensor is still stopping. Try again shortly.");
                     SetInteractable(true);
                     transitionRoutine = null;
                     yield break;
@@ -573,6 +573,16 @@ namespace Singray.Foundation.SampleScenes
             SetStatus($"Running {sampleName}");
             SetInteractable(true);
             transitionRoutine = null;
+        }
+
+        private static bool SensorBusy => TofTransitions.Pending || TofTransitions.CameraActive ||
+            !XvSpatialMeshManager.ReleasedForSwitch || PlaneScanner.HoldsTof;
+
+        private static void RetrySensorRelease()
+        {
+            XvTofManager.GetXvTofManager().RetryFailedStop();
+            XvSpatialMeshManager.RetryFailedStop();
+            PlaneScanner.RetryFailedStop();
         }
 
         private static bool UsesTofOrMap(string id)

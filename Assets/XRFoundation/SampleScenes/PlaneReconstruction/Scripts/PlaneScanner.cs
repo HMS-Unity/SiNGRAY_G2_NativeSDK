@@ -27,6 +27,7 @@ namespace Singray.Foundation.SampleScenes
         private static void ResetOwnership()
         {
             owner = null;
+            TofTransitions.PlaneActive = false;
             drainUntil = 0;
             sensorRelease = Task.CompletedTask;
             failedRelease = null;
@@ -47,6 +48,7 @@ namespace Singray.Foundation.SampleScenes
         // Inspect Unity objects and the managed lease table on the main thread only.
         private static bool ReadersFree()
         {
+            if (TofTransitions.CameraActive || TofTransitions.MeshActive) return false;
             if (XvCaptureLease.HasOwners(XvCameraStreamType.TofDepthCameraStream) ||
                 XvCaptureLease.HasOwners(XvCameraStreamType.TofIRCameraStream)) return false;
             var tof = XvTofManager.GetXvTofManager();
@@ -71,13 +73,21 @@ namespace Singray.Foundation.SampleScenes
                     Debug.Log("[PLANE] sensor stop skipped after scene, reader or device change");
                     return;
                 }
-                await Task.Run(XvTofNative.Stop);
+                await TofTransitions.Run(() =>
+                {
+                    XvTofNative.Stop();
+                    return true;
+                });
                 Debug.Log("[PLANE] sensor stop returned");
             }
             catch (Exception error)
             {
                 failedRelease = exclusive;
                 Debug.LogError("[PLANE] sensor stop failed: " + error);
+            }
+            finally
+            {
+                if (failedRelease == null) TofTransitions.PlaneActive = false;
             }
         }
 
@@ -94,7 +104,7 @@ namespace Singray.Foundation.SampleScenes
         [return: MarshalAs(UnmanagedType.I1)]
         private static extern bool xslam_get_tof_reconstruction_plane(IntPtr data, ref int len);
 
-        internal Func<bool> Ready = () => !Quitting && !HoldsTof && XvTofNative.Ready() && ReadersFree();
+        internal Func<bool> Ready = () => !Quitting && !HoldsTof && !TofTransitions.Pending && XvTofNative.Ready() && ReadersFree();
         internal Func<bool> Start = xslam_start_tof_reconstruction;
         internal Func<bool> Stop = xslam_stop_tof_reconstruction;
         internal ReadSnapshot Read = xslam_get_tof_reconstruction_plane;
@@ -112,7 +122,7 @@ namespace Singray.Foundation.SampleScenes
         private int lastSize;
         private ReconstructionPacket spare;
         private float nextPoll, waitSince, lastValid, started;
-        private bool suspended, stopPending;
+        private bool suspended, stopPending, preparing, cancelled;
 
         internal void Request(bool on)
         {
@@ -146,6 +156,7 @@ namespace Singray.Foundation.SampleScenes
         private void Release(string status)
         {
             Status = status;
+            if (preparing) cancelled = true;
             if (Running || stopPending)
             {
                 Running = false;
@@ -157,25 +168,87 @@ namespace Singray.Foundation.SampleScenes
                 }
                 catch (Exception e) { Debug.LogError("[PLANE] stop failed: " + e.Message); }
                 if (stopPending) Status = "Stop failed";
-                else if (owner == this)
-                {
-                    owner = null;
-                    drainUntil = Time.realtimeSinceStartupAsDouble + DrainSeconds;
-                    if (ownsSampleSensor)
-                        sensorRelease = FinishSensorRelease(ExclusiveSampleScene);
-                    ownsSampleSensor = false;
-                }
+                else ReleaseOwnership(true);
             }
             incoming = accepted = null;
             Current = spare = null;
             lastSize = 0;
         }
 
+        private void ReleaseOwnership(bool drain)
+        {
+            if (owner != this) return;
+            owner = null;
+            if (drain) drainUntil = Time.realtimeSinceStartupAsDouble + DrainSeconds;
+            if (ownsSampleSensor)
+                sensorRelease = FinishSensorRelease(ExclusiveSampleScene);
+            else
+                TofTransitions.PlaneActive = false;
+            ownsSampleSensor = false;
+        }
+
+        // The reconstruction worker reuses the previous sensor profile. A cloud stream
+        // leaves mode 4 and M2MIX_DF selected, even after its physical stream stops.
+        private static int PrepareDepth()
+        {
+            if (!XvTofNative.Ready()) return -1;
+            int result = XvTofNative.Mode((int)TofStreamMode.DepthOnly);
+            if (result == 1)
+                XvTofNative.Sony((int)SonyTofLibMode.IQMIX_DF, (int)TofResolution.QVGA, (int)TofFramerate.FPS_5);
+            return result;
+        }
+
+        // Continue on Unity's context even if the module was disabled while configuring
+        // the sensor. No additional Tick is required to release a cancelled start.
+        private async Task BeginScan()
+        {
+            owner = this;
+            TofTransitions.PlaneActive = true;
+            preparing = true;
+            cancelled = false;
+            try
+            {
+                ownsSampleSensor = ExclusiveSampleScene?.Invoke() == true;
+                if (ownsSampleSensor)
+                {
+                    int result = await TofTransitions.Run(PrepareDepth);
+                    Debug.Log($"[PLANE] depth mode=0 result={result} profile=IQMIX_DF/QVGA/FPS_5 cancelled={cancelled}");
+                    if (cancelled || Quitting) return;
+                    if (result != 1) { Fail("Depth mode rejected"); return; }
+                    if (!ExclusiveSampleScene() || !ReadersFree() || !XvTofNative.Ready())
+                    {
+                        Fail("Device not ready");
+                        return;
+                    }
+                }
+                if (!Start()) { Fail("Start failed"); return; }
+                Running = true;
+                Reads = Changes = Rejected = 0;
+                started = lastValid = Time.realtimeSinceStartup;
+                Status = "Waiting for data";
+                incoming = new byte[InitialBytes];
+                spare = new ReconstructionPacket();
+                Debug.Log("[PLANE] start accepted, waiting for first snapshot");
+            }
+            catch (EntryPointNotFoundException) { Fail("Reconstruction unavailable"); }
+            catch (DllNotFoundException) { Fail("Reconstruction unavailable"); }
+            catch (Exception e)
+            {
+                Debug.LogError("[PLANE] start failed: " + e);
+                Fail("SDK error");
+            }
+            finally
+            {
+                preparing = false;
+                if (!Running && !stopPending) ReleaseOwnership(ownsSampleSensor);
+            }
+        }
+
         // Called on the Unity thread. Native start and stop enqueue worker commands.
         // Poll once per interval without waiting or retrying in a loop.
         internal bool Tick(float now)
         {
-            if (!Requested || suspended || now < nextPoll) return false;
+            if (!Requested || suspended || preparing || now < nextPoll) return false;
             nextPoll = now + 0.25f;
             try
             {
@@ -193,17 +266,7 @@ namespace Singray.Foundation.SampleScenes
                         if (now - waitSince >= 15) Fail("Device not ready");
                         return false;
                     }
-                    bool exclusive = ExclusiveSampleScene?.Invoke() == true;
-                    if (!Start()) { Fail("Start failed"); return false; }
-                    ownsSampleSensor = exclusive;
-                    owner = this;
-                    Running = true;
-                    Reads = Changes = Rejected = 0;
-                    started = lastValid = now;
-                    Status = "Waiting for data";
-                    incoming = new byte[InitialBytes];
-                    spare = new ReconstructionPacket();
-                    Debug.Log("[PLANE] start accepted, waiting for first snapshot");
+                    _ = BeginScan();
                     return false;
                 }
 

@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 namespace Singray.Foundation
 {
@@ -37,9 +38,12 @@ namespace Singray.Foundation
         }
 
         public static int meshSurfaceId;
-        private static bool isCreatMesh;
+        private static volatile bool isCreatMesh;
         private static readonly HashSet<XvSpatialMeshManager> detectionOwners = new HashSet<XvSpatialMeshManager>();
-        private static int activeOwners;
+        private static int generation, acceptingGeneration;
+        private static Task<bool> transition = Task.FromResult(true);
+        internal static bool TransitionPending => !transition.IsCompleted;
+        internal static bool ReleasedForSwitch => !TransitionPending && !TofTransitions.MeshActive;
         private static Func<bool> readyNative = NativeReady;
         // The native service keeps the callback for the entire scan.
         private static readonly API.xslam_surface_callback callback = OnStartSurfaceCallback;
@@ -85,56 +89,110 @@ namespace Singray.Foundation
 
         private IEnumerator StartDetectionWhenReady(float deadline)
         {
-            // Yield before assigning startRoutine so even an already-ready SDK is cancellable.
             yield return null;
             try
             {
-                while (!readyNative())
+                RetryFailedStop();
+                while (detectionOwners.Count == 0 && (TransitionPending || TofTransitions.Pending ||
+                    TofTransitions.CameraActive || TofTransitions.PlaneActive ||
+                    XvSpatialMapManager.HasPendingOperation || !readyNative()))
                 {
+                    if (XvSpatialMapManager.HasPendingOperation)
+                        XvSpatialMapManager.CompleteInactiveOperation();
                     if (Time.realtimeSinceStartup >= deadline)
                     {
-                        Debug.LogWarning("SpatialMesh: SDK readiness timeout.");
+                        Debug.LogWarning("[MESH-LIFE] SDK or sensor readiness timeout.");
                         yield break;
                     }
                     yield return null;
                 }
-                // Disabling the G2 service unregisters the callback. If a previous
-                // stop failed, release its registration before starting another.
-                if (detectionOwners.Count == 0 && !TryUnregister()) yield break;
-                detectionOwners.Add(this);
-                Volatile.Write(ref activeOwners, detectionOwners.Count);
-                if (!isCreatMesh)
+                if (detectionOwners.Count == 0 && !ReleasedForSwitch)
                 {
-                    meshSurfaceId = startNative();
-                    if (meshSurfaceId < 0)
+                    Debug.LogWarning("[MESH-LIFE] Previous registration could not be released.");
+                    yield break;
+                }
+                if (detectionOwners.Add(this) && detectionOwners.Count == 1)
+                {
+                    TofTransitions.MeshActive = true;
+                    transition = Register(Interlocked.Increment(ref generation));
+                }
+                var registration = transition;
+                deadline = Time.realtimeSinceStartup + 10f;
+                while (!registration.IsCompleted)
+                {
+                    if (Time.realtimeSinceStartup >= deadline)
                     {
-                        Debug.LogWarning($"[MESH-LIFE] registration rejected id={meshSurfaceId}");
+                        Debug.LogWarning("[MESH-LIFE] Native startup timed out. Cleanup queued.");
                         yield break;
                     }
-                    isCreatMesh = true;
+                    yield return null;
                 }
+                if (!registration.Result || !detectionOwners.Contains(this)) yield break;
                 isDetecting = true;
                 Debug.Log($"[MESH-LIFE] scanning id={meshSurfaceId} owners={detectionOwners.Count}");
             }
-            // A failing native entry must not leave a phantom owner keeping the stream alive.
             finally
             {
-                if (!isDetecting)
-                {
-                    detectionOwners.Remove(this);
-                    Volatile.Write(ref activeOwners, detectionOwners.Count);
-                }
+                if (!isDetecting) ReleaseOwner();
                 startRoutine = null;
             }
         }
 
-        private static bool TryUnregister()
+        // The shared task survives scene removal. Only the native calls run on a worker.
+        private static async Task<bool> Register(int session)
         {
-            if (!isCreatMesh) return true;
+            var timer = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                enableNative(false);
-                isCreatMesh = false;
+                XvSpatialMapManager.PausePoseReads();
+                try
+                {
+                    Debug.Log($"[MESH-LIFE] register session={session} posePaused=true");
+                    bool started = await TofTransitions.Run(() =>
+                    {
+                        // The renderer stop flag does not join an in-flight pose read.
+                        Thread.Sleep(60);
+                        if (Volatile.Read(ref generation) != session) return false;
+                        Volatile.Write(ref acceptingGeneration, session);
+                        if (Volatile.Read(ref generation) != session) return false;
+                        meshSurfaceId = startNative();
+                        isCreatMesh = meshSurfaceId >= 0;
+                        return isCreatMesh;
+                    });
+                    if (!started && generation == session)
+                        Debug.LogWarning($"[MESH-LIFE] registration rejected id={meshSurfaceId}");
+                    return started;
+                }
+                finally
+                {
+                    XvSpatialMapManager.ResumePoseReads();
+                    Debug.Log($"[MESH-LIFE] pose resumed session={session} id={meshSurfaceId} elapsedMs={timer.ElapsedMilliseconds}");
+                }
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning($"[MESH-LIFE] registration failed: {error.Message}");
+                return false;
+            }
+        }
+
+        private static async Task<bool> Unregister(Task<bool> previous)
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                // Enqueue immediately, even if a scene was disabled during registration.
+                // G2 removes the callback on stop. A restart requires a fresh callback ID.
+                var release = TofTransitions.Run(() =>
+                {
+                    if (isCreatMesh) enableNative(false);
+                    isCreatMesh = false;
+                    return true;
+                });
+                await previous;
+                await release;
+                TofTransitions.MeshActive = false;
+                Debug.Log($"[MESH-LIFE] released id={meshSurfaceId} elapsedMs={timer.ElapsedMilliseconds}");
                 return true;
             }
             catch (Exception error)
@@ -144,21 +202,30 @@ namespace Singray.Foundation
             }
         }
 
+        internal static void RetryFailedStop()
+        {
+            if (!TransitionPending && detectionOwners.Count == 0 && TofTransitions.MeshActive)
+                transition = Unregister(transition);
+        }
+
+        private void ReleaseOwner()
+        {
+            if (!detectionOwners.Remove(this) || detectionOwners.Count != 0) return;
+            Interlocked.Increment(ref generation);
+            Volatile.Write(ref acceptingGeneration, 0);
+            transition = Unregister(transition);
+        }
+
         /// <summary>
         /// Stop spatial mesh scanning
         /// </summary>
         public void StopMeshDetection()
         {
+            RetryFailedStop();
             if (startRoutine != null) StopCoroutine(startRoutine);
             startRoutine = null;
-            if (isDetecting)
-            {
-                isDetecting = false;
-                detectionOwners.Remove(this);
-                Volatile.Write(ref activeOwners, detectionOwners.Count);
-                Debug.Log($"[MESH-LIFE] released owners={detectionOwners.Count}");
-            }
-            if (detectionOwners.Count == 0) TryUnregister();
+            isDetecting = false;
+            ReleaseOwner();
         }
 
         private void OnDisable() => StopMeshDetection();
@@ -174,7 +241,8 @@ namespace Singray.Foundation
         public static void OnStartSurfaceCallback(IntPtr surfaces, int size)
         {
             // Native memory is borrowed for this callback only. Never destroy or retain it.
-            if (surfaces == IntPtr.Zero || size <= 0 || size > 4096 || Volatile.Read(ref activeOwners) == 0)
+            int session = Volatile.Read(ref acceptingGeneration);
+            if (surfaces == IntPtr.Zero || size <= 0 || size > 4096 || session == 0 || session != Volatile.Read(ref generation))
                 return;
             try
             {
@@ -205,7 +273,7 @@ namespace Singray.Foundation
                         { valid = false; break; }
                         triangles.Add(triangle);
                     }
-                    if (valid && Volatile.Read(ref activeOwners) > 0)
+                    if (valid && session == Volatile.Read(ref generation))
                         getCreatMeshData(vertices, normals, triangles, item.mapId.ToString());
                 }
             }

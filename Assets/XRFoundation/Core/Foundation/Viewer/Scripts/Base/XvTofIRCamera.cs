@@ -86,7 +86,7 @@ namespace Singray.Foundation
 
 
           
-            if (isOpen && API.xslam_ready())
+            if (isOpen && !TofTransitions.Pending && API.xslam_ready())
         {
                 //if (!readRgbCalibrationFlag)
                 //{

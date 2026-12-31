@@ -1,9 +1,47 @@
 using System;
 using System.Runtime.InteropServices;
 using UnityEngine;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Singray.Foundation
 {
+    // Depth, point cloud, reconstruction and surface callbacks share a single native sensor.
+    // Only native work runs here. Never wait on the Unity thread or dispatch the next command inline.
+    internal static class TofTransitions
+    {
+        private static readonly object gate = new object();
+        private static Task tail = Task.CompletedTask;
+        internal static volatile bool MeshActive, PlaneActive;
+        internal static volatile bool CameraStopFailed;
+        private static volatile bool cameraOwned;
+        internal static bool CameraActive
+        {
+            get => cameraOwned || CameraStopFailed;
+            set => cameraOwned = value;
+        }
+
+        internal static bool Pending
+        {
+            get { lock (gate) return !tail.IsCompleted; }
+        }
+
+        internal static Task<T> Run<T>(Func<T> work)
+        {
+            lock (gate)
+            {
+                var task = tail.ContinueWith(previous =>
+                {
+                    // Each owner handles its own result. A fault must not break the release queue.
+                    if (previous.IsFaulted) _ = previous.Exception;
+                    return work();
+                }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+                tail = task;
+                return task;
+            }
+        }
+    }
+
     // ABI verified against the DWARF types in the bundled ARM64 unity-wrapper.
     // Keep the customer's API.cs signatures intact; do not interpret void return registers as bools.
     internal static class XvTofNative

@@ -74,13 +74,14 @@ namespace Singray.Foundation
         private float[] depthBuffer;
         private double lastTimestamp;
         private float startedAt, nextDiagnosticAt, nextWarningAt;
-        private bool receivedFrame;
+        private bool receivedFrame, waitingForStart;
         private static readonly Color32[] Rainbow = BuildRainbow();
 
         public override void StartCapture()
         {
             if (isOpen) return;
-            lastTimestamp = Math.Max(XvTofNative.TimestampFloor, XvTofNative.CurrentTimestamp());
+            waitingForStart = TofTransitions.Pending;
+            lastTimestamp = waitingForStart ? 0 : Math.Max(XvTofNative.TimestampFloor, XvTofNative.CurrentTimestamp());
             startedAt = Time.realtimeSinceStartup;
             nextDiagnosticAt = nextWarningAt = 0;
             receivedFrame = false;
@@ -121,7 +122,14 @@ namespace Singray.Foundation
 
         public override void Update()
         {
-            if (!isOpen || !XvTofNative.Ready()) return;
+            if (!isOpen || TofTransitions.Pending || !XvTofNative.Ready()) return;
+            if (waitingForStart)
+            {
+                // Only charge the first-frame timeout after the previous native stop and mode change.
+                waitingForStart = false;
+                startedAt = Time.realtimeSinceStartup;
+                lastTimestamp = Math.Max(XvTofNative.TimestampFloor, XvTofNative.CurrentTimestamp());
+            }
             int width = 0, height = 0; long edge = 0; double timestamp = 0; uint bytes = 0;
             bool available = XvTofNative.Info(ref width, ref height, ref edge, ref timestamp, ref bytes);
             bool valid = available && width > 0 && height > 0 && width <= 640 && height <= 480

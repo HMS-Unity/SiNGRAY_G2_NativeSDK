@@ -583,7 +583,7 @@ namespace Singray.Foundation
         {
             yield return null;
             float deadline = Time.realtimeSinceStartup + 10f;
-            while (!API.xslam_ready())
+            while (TofTransitions.Pending || TofTransitions.MeshActive || TofTransitions.PlaneActive || !API.xslam_ready())
             {
                 if (Time.realtimeSinceStartup >= deadline)
                 {
@@ -604,10 +604,15 @@ namespace Singray.Foundation
             pointCloudStartRoutine = null;
             // These values are the known working point-cloud configuration used
             // by the 4.1.1 branch. DepthOnly/IQMIX_SF does not produce cloud data.
-            XvTofCameraParameter.tofStreamMode = TofStreamMode.CloudOnLeftHandSlam;
-            XvTofCameraParameter.sonyTofLibMode = SonyTofLibMode.M2MIX_DF;
-            XvTofManager.GetXvTofManager().SetTofStreamMode((int)XvTofCameraParameter.tofStreamMode);
-            XvTofManager.GetXvTofManager().StartTofStream(XvTofCameraParameter);
+            // Do not overwrite the depth/IR settings of a camera reused after this scan.
+            var cloud = new XvTofCameraParameter
+            {
+                tofStreamMode = TofStreamMode.CloudOnLeftHandSlam,
+                sonyTofLibMode = SonyTofLibMode.M2MIX_DF,
+                tofResolution = XvTofCameraParameter.tofResolution,
+                tofFramerate = XvTofCameraParameter.tofFramerate
+            };
+            XvTofManager.GetXvTofManager().StartTofStream(cloud);
             if (!XvTofManager.GetXvTofManager().LastStartSubmitted)
             {
                 startPointCloud = false;
@@ -616,8 +621,8 @@ namespace Singray.Foundation
             MyDebugTool.LogDiagnostic(
                 "TOF",
                 "point-cloud-start",
-                $"streamMode={XvTofCameraParameter.tofStreamMode} libMode={XvTofCameraParameter.sonyTofLibMode} " +
-                $"resolution={XvTofCameraParameter.tofResolution} fps={XvTofCameraParameter.tofFramerate}",
+                $"streamMode={cloud.tofStreamMode} libMode={cloud.sonyTofLibMode} " +
+                $"resolution={cloud.tofResolution} fps={cloud.tofFramerate}",
                 0f);
         }
 
@@ -632,7 +637,8 @@ namespace Singray.Foundation
             data = null;
             return false;
 #endif
-            if (!startPointCloud || pointCloudStartRoutine != null)
+            if (!startPointCloud || pointCloudStartRoutine != null ||
+                !XvTofManager.GetXvTofManager().ReadyForFrames)
             {
                 data = null;
                 return false;
@@ -679,7 +685,7 @@ namespace Singray.Foundation
             if (pointCloudStartRoutine != null) StopCoroutine(pointCloudStartRoutine);
             pointCloudStartRoutine = null;
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (acquired && API.xslam_ready()) XvTofManager.GetXvTofManager().StopTofStream();
+            if (acquired) XvTofManager.GetXvTofManager().StopTofStream();
 #endif
             startPointCloud = false;
             isGetTofData = false;
@@ -722,12 +728,12 @@ namespace Singray.Foundation
                 tofManager.StartCapture(XvTofCameraParameter);
             }
             XvTofCameraParameter.streamType = previousType;
-            bool v2 = API.xslam_tof_set_exposure(1, 0, exposureTimeMs);
+            if (v1) tofManager.SetExposure(exposureTimeMs);
             MyDebugTool.LogDiagnostic(
                 "TOF",
                 "exposure",
                 $"libMode={libmode} resolution={resulution} fps={fps} exposureTimeMs={exposureTimeMs} " +
-                $"streamStartResult={v1} exposureResult={v2}",
+                $"streamAndExposureRequested={v1}",
                 0f);
         }
 

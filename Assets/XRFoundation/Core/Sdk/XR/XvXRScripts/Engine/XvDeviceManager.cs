@@ -119,7 +119,7 @@ namespace Singray.Engine
 #if UNITY_EDITOR
             return;
 #endif
-            if (API.xslam_ready())
+            if (!exiting && !Singray.Foundation.XvSpatialMeshManager.TransitionPending && API.xslam_ready())
             {
                 if (!IpdSuspended && !initialConfigApplied && Time.realtimeSinceStartup >= initialConfigTime)
                     initialConfigApplied = TryApplyInitialConfig();
@@ -187,11 +187,14 @@ namespace Singray.Engine
         }
 
 
-        public void ApplicationQuit() {
+        private bool exiting;
+        public async void ApplicationQuit() {
+            if (exiting) return;
+            exiting = true;
             Debug.LogError("wayland Back  Home");
             API.xslam_stop_rgb_stream();
             API.xslam_stop_imu();
-            API.xslam_stop_tof_stream();
+            await Singray.Foundation.XvTofManager.GetXvTofManager().StopForDevice();
             API.xslam_stop_stereo_stream();
             API.xslam_stop_play();
             API.xslam_unset_mic_callback();
@@ -283,7 +286,7 @@ namespace Singray.Engine
 #if UNITY_ANDROID && !UNITY_EDITOR
             API.xslam_stop_stereo_stream();
             API.xslam_stop_rgb_stream();
-            API.xslam_stop_tof_stream();
+            Singray.Foundation.XvTofManager.GetXvTofManager().StopTofStream();
 #endif
         }
 

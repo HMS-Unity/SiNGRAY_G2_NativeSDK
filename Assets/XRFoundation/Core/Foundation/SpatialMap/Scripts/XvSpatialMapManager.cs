@@ -40,7 +40,8 @@ namespace Singray.Foundation
         private static long lastSaveStamp;
         private static Func<string, API.detectCslamSaved_callback, API.detectLocalized_callback, bool> saveNative = API.xslam_save_map_and_switch_to_cslam;
         private static Func<string, API.detectSwitched_callback, API.detectLocalized_callback, bool> loadNative = API.xslam_load_map_and_switch_to_cslam;
-        internal bool IsBusy => IsResetting || activeOperation != MapOperation.None || (nativeResetTask != null && !nativeResetTask.IsCompleted);
+        internal bool IsBusy => IsResetting || HasPendingOperation;
+        internal static bool HasPendingOperation => activeOperation != MapOperation.None || (nativeResetTask != null && !nativeResetTask.IsCompleted);
         internal string OperationStatus => activeOperation == MapOperation.None ? ResetStatus :
             (operationWarned ? activeOperation + " timed out; native completion still pending." : activeOperation + " map; waiting for native completion...");
         internal string CompletedSavePath { get; private set; }
@@ -66,7 +67,7 @@ namespace Singray.Foundation
         }
 
         private static Func<bool> readyNative = PlatformReady;
-        private static bool NativeReady() => (nativeResetTask == null || nativeResetTask.IsCompleted) && readyNative();
+        private static bool NativeReady() => !XvSpatialMeshManager.TransitionPending && (nativeResetTask == null || nativeResetTask.IsCompleted) && readyNative();
         private static bool PlatformReady()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -76,16 +77,43 @@ namespace Singray.Foundation
 #endif
         }
 
+        // A map operation may finish after the Hub has disabled the map module.
+        // Let the next main-thread sensor request deliver the queued completion.
+        internal static void CompleteInactiveOperation()
+        {
+            if (activeOperation != MapOperation.None && (operationOwner == null || !operationOwner.isActiveAndEnabled))
+                DispatchPendingCallbacks();
+        }
+
+        private static void DispatchPendingCallbacks()
+        {
+            while (pendingCallbacks.TryDequeue(out Action callback))
+            { try { callback(); } catch (Exception error) { Debug.LogException(error); } }
+        }
+
         private void Update()
         {
             PollReset();
-            while (pendingCallbacks.TryDequeue(out Action callback))
-            { try { callback(); } catch (Exception error) { Debug.LogException(error); } }
+            DispatchPendingCallbacks();
             if(activeOperation!=MapOperation.None&&!operationWarned&&Time.realtimeSinceStartup-operationStartedAt>30f)
             { operationWarned=true;Debug.LogWarning("[MAP-LIFE] "+OperationStatus+" Request gate is retained; do not overlap native operations."); }
         }
 
         private static Action<bool> setPosePaused = SetRendererPosePaused;
+
+        // Unity owns both the reset and mesh registration guards.
+        private static int posePauseCount;
+        internal static bool PoseReadsPaused => posePauseCount != 0;
+        internal static void PausePoseReads()
+        {
+            if (posePauseCount == 0) setPosePaused(true);
+            posePauseCount++;
+        }
+
+        internal static void ResumePoseReads()
+        {
+            if (posePauseCount > 0 && --posePauseCount == 0) setPosePaused(false);
+        }
 
         private static void SetRendererPosePaused(bool paused)
         {
@@ -101,7 +129,7 @@ namespace Singray.Foundation
         {
             var timer = System.Diagnostics.Stopwatch.StartNew();
             var reset = resetNative;
-            setPosePaused(true);
+            PausePoseReads();
             try
             {
                 Debug.Log("[MAP-LIFE] phase=pose-paused");
@@ -120,7 +148,7 @@ namespace Singray.Foundation
             }
             finally
             {
-                setPosePaused(false);
+                ResumePoseReads();
                 Debug.Log("[MAP-LIFE] phase=pose-resumed elapsedMs=" + timer.ElapsedMilliseconds);
             }
         }

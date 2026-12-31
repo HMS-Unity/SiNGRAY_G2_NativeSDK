@@ -42,7 +42,7 @@ namespace Singray.Foundation
         {
             yield return null;
             float deadline = Time.realtimeSinceStartup + 10f;
-            while (!XvRgbdNative.Ready())
+            while (TofTransitions.Pending || TofTransitions.MeshActive || TofTransitions.PlaneActive || !XvRgbdNative.Ready())
             {
                 if (Time.realtimeSinceStartup >= deadline)
                 { startRoutine = null; Debug.LogWarning("[RGBD-LIFE] SDK readiness timeout"); yield break; }
@@ -58,18 +58,19 @@ namespace Singray.Foundation
             hostTimestamp = 0; frameWidth = frameHeight = 0;
             if (owners.Count == 0)
             {
-                bool native = false, rgb = false, depth = false;
+                bool rgb = false, depth = false;
                 try
                 {
-                    XvRgbdNative.Start(); native = true;
                     CameraManager.AcquireCapture(XvCameraStreamType.ARCameraStream, sensorOwner); rgb = true;
                     CameraManager.AcquireCapture(XvCameraStreamType.TofDepthCameraStream, sensorOwner); depth = true;
+                    if (!CameraManager.IsOn(XvCameraStreamType.TofDepthCameraStream))
+                        throw new InvalidOperationException("ToF depth startup was rejected.");
+                    XvTofManager.GetXvTofManager().StartPixelPose(XvRgbdNative.Start, XvRgbdNative.Stop);
                 }
                 catch
                 {
                     if (depth) XvCameraManager.ReleaseCapture(XvCameraStreamType.TofDepthCameraStream, sensorOwner);
                     if (rgb) XvCameraManager.ReleaseCapture(XvCameraStreamType.ARCameraStream, sensorOwner);
-                    if (native) XvRgbdNative.Stop();
                     throw;
                 }
             }
@@ -89,14 +90,10 @@ namespace Singray.Foundation
             isRunning = false; owners.Remove(this);
             Debug.Log($"[RGBD-LIFE] stopped consumers={owners.Count}");
             if (owners.Count != 0) return;
-            try { XvRgbdNative.Stop(); }
-            finally
-            {
-                try { XvCameraManager.ReleaseCapture(XvCameraStreamType.ARCameraStream, sensorOwner); }
-                finally { XvCameraManager.ReleaseCapture(XvCameraStreamType.TofDepthCameraStream, sensorOwner); }
-            }
+            try { XvCameraManager.ReleaseCapture(XvCameraStreamType.ARCameraStream, sensorOwner); }
+            finally { XvCameraManager.ReleaseCapture(XvCameraStreamType.TofDepthCameraStream, sensorOwner); }
         }
-        private bool ValidPixel(Vector2 p) => isRunning && hostTimestamp > 0 && frameWidth > 0 && frameHeight > 0 &&
+        private bool ValidPixel(Vector2 p) => isRunning && XvTofManager.GetXvTofManager().ReadyForFrames && hostTimestamp > 0 && frameWidth > 0 && frameHeight > 0 &&
             Finite(p.x) && Finite(p.y) && p.x >= 0 && p.y >= 0 && p.x < frameWidth && p.y < frameHeight;
         private static bool Finite(float n) => !float.IsNaN(n) && !float.IsInfinity(n);
         private static bool Finite(Vector3 p) => Finite(p.x) && Finite(p.y) && Finite(p.z);
