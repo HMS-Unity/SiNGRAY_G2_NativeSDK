@@ -28,6 +28,7 @@ namespace Singray.Engine
         long renderSourcePoseTimestamp = 0;
         int renderSourceUnityFrame = -1;
         bool currentPoseValid = false;
+        internal double CurrentPoseSeconds => currentPoseValid ? currentPoseTimestamp * 1e-9 : 0;
         bool renderSourcePoseValid = false;
 
         public override void Init()

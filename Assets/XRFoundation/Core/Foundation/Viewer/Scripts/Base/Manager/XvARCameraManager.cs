@@ -21,6 +21,14 @@ namespace Singray.Foundation
         private XvCameraBase frameBase;
         private bool isOn;
         private int lastUpdateFrame = -1;
+        internal bool HasFreshFrame => isOn && frameBase != null && frameBase.IsOpen;
+
+        internal System.Threading.Tasks.Task<bool> StopForDevice()
+        {
+            StopCapture();
+            return XvARCamera.QueueNativeStop(API.RequestRgbStop);
+        }
+
         public bool IsOn { get { return isOn; } }
         public void StartCapture(XvARCameraParameter xvARCameraParameter)
         {

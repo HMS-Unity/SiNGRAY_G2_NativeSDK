@@ -163,6 +163,21 @@ namespace Singray.Foundation
         {
             RetireCompletedSession();
             if (!IsDetection || session == null) return;
+            if (session.Mode == RecognizerMode.RGB_QRCode && !session.NativeStarted && !session.Cancelled && session.Failure == null)
+            {
+                if (XvARCameraManager.GetXvARCameraManager().HasFreshFrame)
+                {
+                    try
+                    {
+                        startRgbNative(session.Family, session.Size, rgbCallback);
+                        session.NativeStarted = true;
+                    }
+                    catch (Exception e) { session.Failure = e.Message; }
+                }
+                else if (Time.realtimeSinceStartup >= session.StartDeadline)
+                    session.Failure = "RGB frame timeout before QR start.";
+                else return;
+            }
             if (session.PollRgb && !session.Cancelled && session.Failure == null)
                 UpdateRgbDetector(session);
             if (session.Failure != null)
@@ -339,6 +354,11 @@ namespace Singray.Foundation
                         started.PollRgb = true;
                         started.StartDeadline = Time.realtimeSinceStartup + 10f;
                         XvCameraManager.onARCameraStreamFrameArrived.AddListener(started.ObserveRgb);
+                    }
+                    else if (!Application.isEditor)
+                    {
+                        // The native QR detector must not start against a retiring RGB session.
+                        started.StartDeadline = Time.realtimeSinceStartup + 10f;
                     }
                     else
                     {

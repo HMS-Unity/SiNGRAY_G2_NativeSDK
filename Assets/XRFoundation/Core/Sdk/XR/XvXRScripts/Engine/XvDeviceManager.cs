@@ -192,7 +192,7 @@ namespace Singray.Engine
             if (exiting) return;
             exiting = true;
             Debug.LogError("wayland Back  Home");
-            API.xslam_stop_rgb_stream();
+            await Singray.Foundation.XvARCameraManager.GetXvARCameraManager().StopForDevice();
             API.xslam_stop_imu();
             await Singray.Foundation.XvTofManager.GetXvTofManager().StopForDevice();
             API.xslam_stop_stereo_stream();
@@ -285,7 +285,7 @@ namespace Singray.Engine
             needStartGesture = false;
 #if UNITY_ANDROID && !UNITY_EDITOR
             API.xslam_stop_stereo_stream();
-            API.xslam_stop_rgb_stream();
+            _ = Singray.Foundation.XvARCameraManager.GetXvARCameraManager().StopForDevice();
             Singray.Foundation.XvTofManager.GetXvTofManager().StopTofStream();
 #endif
         }

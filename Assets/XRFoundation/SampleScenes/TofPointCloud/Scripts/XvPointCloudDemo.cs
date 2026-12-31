@@ -160,6 +160,8 @@ namespace Singray.Foundation.SampleScenes
 
         public void screenShot()
         {
+            var rgb = XvARCameraManager.GetXvARCameraManager();
+            if (XvARCamera.NativeStopPending || (rgb.IsOn && !rgb.HasFreshFrame)) return;
             int width = API.xslam_get_rgb_width();
             int height = API.xslam_get_rgb_height();
             if (width > 0 && height > 0)

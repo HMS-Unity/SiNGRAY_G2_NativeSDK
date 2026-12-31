@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using UnityEngine;
 using Singray.Engine;
@@ -37,19 +38,46 @@ namespace Singray.Foundation
         private sealed class FrameBuffer : SafeHandle
         {
             internal readonly int Length;
-            internal FrameBuffer(int length) : base(IntPtr.Zero, true)
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // Dedicated anonymous pages can be returned on close without
+            // flushing the allocator used by the rest of the application.
+            [DllImport("libc", EntryPoint = "mmap")]
+            private static extern IntPtr Map(IntPtr address, UIntPtr length, int protection, int flags, int fd, IntPtr offset);
+            [DllImport("libc", EntryPoint = "munmap")]
+            private static extern int Unmap(IntPtr address, UIntPtr length);
+            private readonly bool mapped;
+#endif
+            internal bool Released { get; private set; }
+            internal FrameBuffer(int bytes) : base(IntPtr.Zero, true)
             {
-                Length = length;
-                SetHandle(Marshal.AllocHGlobal(length));
+                Length = bytes;
+#if UNITY_ANDROID && !UNITY_EDITOR
+                const int readWrite = 3, privateAnonymous = 0x22;
+                IntPtr address = IntPtr.Zero;
+                try { address = Map(IntPtr.Zero, (UIntPtr)(uint)bytes, readWrite, privateAnonymous, -1, IntPtr.Zero); }
+                catch (DllNotFoundException) { }
+                catch (EntryPointNotFoundException) { }
+                if (address != IntPtr.Zero && address != new IntPtr(-1))
+                {
+                    mapped = true;
+                    SetHandle(address);
+                    Debug.Log($"[RGB-LIFE] mapped scratchBytes={bytes}");
+                    return;
+                }
+                Debug.LogWarning("[RGB-LIFE] Mapping unavailable, using native heap.");
+#endif
+                SetHandle(Marshal.AllocHGlobal(bytes));
             }
             public override bool IsInvalid => handle == IntPtr.Zero;
             protected override bool ReleaseHandle()
             {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if (mapped) return Released = Unmap(handle, (UIntPtr)(uint)Length) == 0;
+#endif
                 Marshal.FreeHGlobal(handle);
-                return true;
+                return Released = true;
             }
         }
-
         private FrameBuffer pixels;
         private double nextTagRead, lastFresh, nextReport;
         private int reads, uploaded, unavailable, stale;
@@ -67,79 +95,96 @@ namespace Singray.Foundation
 
         public bool needOpenCamera;
 
-        int count = 0;
+        private bool startIssued, firstUpload, g2Clock;
+        private double sessionFloor, firstSample, startTime;
+        private static Task<bool> pendingStop;
+        internal static bool NativeStopPending => pendingStop != null && !pendingStop.IsCompleted;
+
+        // Camera ownership is changed on the Unity thread. Share a single native
+        // stop across readers, device cleanup and rapid Stop -> Start requests.
+        internal static Task<bool> QueueNativeStop(Action stop)
+        {
+            if (pendingStop != null && (!pendingStop.IsCompleted ||
+                (pendingStop.Status == TaskStatus.RanToCompletion && pendingStop.Result)))
+                return pendingStop;
+
+            pendingStop = TofTransitions.Run(() =>
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                try
+                {
+                    stop();
+                    Debug.Log($"[RGB-LIFE] native stop returned workerMs={timer.ElapsedMilliseconds}");
+                    return true;
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("[RGB-LIFE] Native stop failed: " + e.Message);
+                    return false;
+                }
+            });
+            return pendingStop;
+        }
 
         public override void StartCapture()
         {
-
-            MyDebugTool.Log("Create RGB texture rgbResolution:" + cameraParameter.rgbResolution);
-
+            if (startIssued || needOpenCamera) return;
             requestedResolution = cameraParameter.rgbResolution;
             waitingForSize = true;
             pendingWidth = pendingHeight = 0;
-            switch (requestedResolution)
-            {
-                case RgbResolution.RGB_1920x1080:
-                    API.xslam_set_rgb_resolution(0);
-                    MyDebugTool.Log("Create RGB texture set_rgb_resolution:0");
-
-                    break;
-                case RgbResolution.RGB_1280x720:
-                    API.xslam_set_rgb_resolution(1);
-                    MyDebugTool.Log("Create RGB texture set_rgb_resolution:1");
-
-                    break;
-                case RgbResolution.RGB_640x480:
-                    API.xslam_set_rgb_resolution(2);
-                    MyDebugTool.Log("Create RGB texture set_rgb_resolution:2");
-
-                    break;
-                case RgbResolution.RGB_320x240:
-                    API.xslam_set_rgb_resolution(3);
-                    MyDebugTool.Log("Create RGB texture set_rgb_resolution:3");
-
-                    break;
-                case RgbResolution.RGB_2560x1920:
-                    API.xslam_set_rgb_resolution(4);
-                    MyDebugTool.Log("Create RGB texture set_rgb_resolution:4");
-
-
-                    break;
-                case RgbResolution.RGB_3840x2160:
-                    API.xslam_set_rgb_resolution(5);
-                    MyDebugTool.Log("Create RGB texture set_rgb_resolution:5");
-
-                    break;
-                default:
-                    break;
-            }
-
-          
-
+            firstUpload = false;
+            sessionFloor = firstSample = rgbTimestamp = 0;
             needOpenCamera = true;
-
-            //API.xslam_rgb_set_exposure(1, 0, 5);
-
+#if !UNITY_EDITOR
+            g2Clock = SystemInfo.deviceModel.EndsWith("SiNGRAY G2", StringComparison.OrdinalIgnoreCase);
+            if (!TofTransitions.Pending && API.xslam_ready()) QueueNativeStop(API.RequestRgbStop);
+#endif
         }
+
+        private bool PrepareStream()
+        {
+            // Request a firmware reset for the initial open only. A completed
+            // previous stop is already a reset; consume it exactly once.
+            if (TofTransitions.Pending) return false;
+            if (pendingStop == null)
+            {
+                if (API.xslam_ready()) QueueNativeStop(API.RequestRgbStop);
+                return false;
+            }
+            if (NativeStopPending) return false;
+            if (pendingStop.Status != TaskStatus.RanToCompletion || !pendingStop.Result)
+            {
+                needOpenCamera = false;
+                Debug.LogWarning("[RGB-LIFE] Start cancelled after native stop failure. Stop and retry.");
+                return false;
+            }
+            if (!API.xslam_ready()) return false;
+            pendingStop = null;
+            // The public enum retains the six original native values, including legacy modes.
+            int mode = (int)requestedResolution;
+            if (mode >= 0 && mode <= 5) API.xslam_set_rgb_resolution(mode);
+            if (g2Clock && XvXRManager.CurrentDevice is XvXRAndroidDevice device)
+                sessionFloor = device.CurrentPoseSeconds;
+            startTime = Time.realtimeSinceStartupAsDouble;
+            API.RequestRgbStart();
+            startIssued = true;
+            Debug.Log($"[RGB-LIFE] start requested={requestedResolution} floor={sessionFloor:F6}");
+            return true;
+        }
+
         public override void StopCapture()
         {
             needOpenCamera = false;
-            bool stop = IsOpen;
-            isOpen = false;
+            bool stop = startIssued;
+            startIssued = isOpen = false;
             int releasedBytes = pixels?.Length ?? 0;
-            try
-            {
-                if (stop) API.xslam_stop_rgb_stream();
-            }
-            finally
-            {
-                ReleaseTexture();
-                countTime = 0;
-                nextTagRead = nextReport = lastFresh = 0;
-                if (stop || releasedBytes != 0)
-                    Debug.Log($"[RGB-LIFE] stopped reads={reads} uploaded={uploaded} unavailable={unavailable} stale={stale} stagingReleased={releasedBytes}");
-                reads = uploaded = unavailable = stale = 0;
-            }
+            if (stop) QueueNativeStop(API.RequestRgbStop);
+            ReleaseTexture();
+            countTime = 0;
+            nextTagRead = nextReport = lastFresh = 0;
+            if (stop || releasedBytes != 0)
+                Debug.Log($"[RGB-LIFE] stopped reads={reads} uploaded={uploaded} unavailable={unavailable} stale={stale} stagingBytes={releasedBytes} pending={NativeStopPending}");
+            reads = uploaded = unavailable = stale = 0;
         }
 
         private void ReleaseTexture()
@@ -147,12 +192,14 @@ namespace Singray.Foundation
             DestroyTexture(tex);
             tex = null;
             pixels?.Dispose();
+            if (pixels != null && !pixels.Released)
+                Debug.LogWarning("[RGB-LIFE] Could not release RGB staging buffer.");
             pixels = null;
             cameraData.tex = null;
+            cameraData.parameter = default;
             cameraData.texWidth = cameraData.texHeight = 0;
             lastWidth = lastHeight = 0;
-            rgbTimestamp = 0;
-            readRgbCalibrationFlag = false;
+            ResetRgbCalibration();
         }
 
         private static void DestroyTexture(Texture2D texture)
@@ -164,11 +211,39 @@ namespace Singray.Foundation
             UnityEngine.Object.Destroy(texture);
         }
 
+        private bool FreshTimestamp(double candidate)
+        {
+            if (double.IsNaN(candidate) || double.IsInfinity(candidate) || candidate < 0) return false;
+            // Preserve support for legacy devices that supply no timestamps.
+            if (candidate == 0) return !g2Clock && rgbTimestamp == 0 && firstSample == 0;
+            if (firstUpload) return candidate > rgbTimestamp;
+            if (candidate <= sessionFloor) return false;
+            // Some firmware retains the previous stream's final image even when
+            // its dimensions match. Without tracking, require a second distinct sample.
+            if (sessionFloor > 0) return true;
+            if (firstSample == 0) firstSample = candidate;
+            return candidate > firstSample;
+        }
+
+        private bool WaitForDimensions(int width, int height)
+        {
+            // Dimensions can lag the request even after the first valid frame.
+            // Legacy modes continue to accept firmware-selected sizes.
+            switch (requestedResolution)
+            {
+                case RgbResolution.RGB_640x480: return width != 640 || height != 480;
+                case RgbResolution.RGB_1280x720: return width != 1280 || height != 720;
+                case RgbResolution.RGB_1920x1080: return width != 1920 || height != 1080;
+                case RgbResolution.RGB_3840x2160: return width != 3840 || height != 2160;
+                default: return false;
+            }
+        }
+
         private bool CanReadFrame(int width, int height)
         {
             // The native dimensions can still describe the previous stream on the first update.
             if (width <= 0 || height <= 0 || width > 3840 || height > 2160 ||
-                (waitingForSize && requestedResolution == RgbResolution.RGB_1280x720 && (width != 1280 || height != 720)))
+                WaitForDimensions(width, height))
             {
                 pendingWidth = pendingHeight = 0;
                 return false;
@@ -193,15 +268,15 @@ namespace Singray.Foundation
         private void EnsureTexture(int width, int height)
         {
             if (tex != null && lastWidth == width && lastHeight == height) return;
+            ReleaseTexture();
             var nextPixels = new FrameBuffer(checked(width * height * 4));
             Texture2D nextTexture;
-            try { nextTexture = new Texture2D(width, height, TextureFormat.RGBA32, false); }
+            try { nextTexture = new Texture2D(width, height, TextureFormat.RGBA32, false, false, true); }
             catch
             {
                 nextPixels.Dispose();
                 throw;
             }
-            ReleaseTexture();
             tex = nextTexture;
             pixels = nextPixels;
             lastWidth = cameraData.texWidth = width;
@@ -233,13 +308,16 @@ namespace Singray.Foundation
             {
                 if (!API.xslam_get_rgb_image_RGBA(ptr, tex.width, tex.height, ref stamp))
                     unavailable++;
-                else if (double.IsNaN(stamp) || double.IsInfinity(stamp) ||
-                         (stamp <= rgbTimestamp && (stamp != 0 || rgbTimestamp > 0 || tagOnly)))
+                else if ((tagOnly && stamp == 0) || !FreshTimestamp(stamp) ||
+                         (!firstUpload && (API.xslam_get_rgb_width() != lastWidth || API.xslam_get_rgb_height() != lastHeight)))
                     stale++;
                 else
                 {
                     tex.LoadRawTextureData(ptr, buffer.Length);
                     tex.Apply(false, false);
+                    if (!firstUpload)
+                        Debug.Log($"[RGB-LIFE] first frame actual={lastWidth}x{lastHeight} stamp={stamp:F6} startMs={(now-startTime)*1000:F1} stagingBytes={buffer.Length}");
+                    firstUpload = isOpen = true;
                     rgbTimestamp = stamp;
                     lastFresh = now;
                     uploaded++;
@@ -262,149 +340,79 @@ namespace Singray.Foundation
 
         public override void Update()
         {
-
 #if UNITY_EDITOR
             return;
 #endif
-            if (API.xslam_ready())
+            if (!needOpenCamera || (!startIssued && !PrepareStream())) return;
+            if (NativeStopPending || !API.xslam_ready()) return;
+            double now = Time.realtimeSinceStartupAsDouble;
+            bool tagOnly = XvTagRecognizerManager.IsExclusiveRgbReader;
+            if (!ShouldRead(now, tagOnly)) return;
+            int width = API.xslam_get_rgb_width();
+            int height = API.xslam_get_rgb_height();
+
+            if (CanReadFrame(width, height))
             {
-                count++;
-                if (count < 100)
-                {
-                    return;
-                }
 
-
-                if (needOpenCamera)
+                if (lastWidth != width || lastHeight != height)
                 {
-                    if (!isOpen)
+                    try
                     {
-                        //// Stop streams due to firmware not stable
-                        MyDebugTool.Log("XvisioDeviceManager stop streams");
-                        bool preStartStopResult = API.xslam_stop_rgb_stream();
+                        EnsureTexture(width, height);
 
-                        //if (!API.xslam_set_rgb_source(1))
-                        //{
-                        //    MyDebugTool.Log("XvisioDeviceManager set rgb source faild");
-                        //}
-                        //else
-                        //{
-                        //    MyDebugTool.Log("XvisioDeviceManager set rgb source success");
-                        //}
-
-                        //if (!API.xslam_set_rgb_resolution(0))
-                        //{
-                        //    MyDebugTool.Log("XvisioDeviceManager set rgb resolustion faild");
-                        //}
-                        //else
-                        //{
-                        //    MyDebugTool.Log("XvisioDeviceManager set rgb resolustion success");
-                        //}
-                        //// Start image streams
-                        MyDebugTool.Log("XvisioDeviceManager start xslam_start_rgb_stream");
-                        bool started = API.xslam_start_rgb_stream();
-                        MyDebugTool.LogDiagnostic(
-                            "RGB",
-                            "native-start",
-                            $"preStartStopResult={preStartStopResult} startResult={started}",
-                            0f);
-
-                        isOpen = started;
+                    }
+                    catch (Exception e)
+                    {
+                        MyDebugTool.LogError(e);
+                        return;
                     }
                 }
-
-            }
-            else
-            {
-                if (XvXRSdkConfig.XvXR_PLATFORM == XvXRSdkConfig.PLATFORM.XvXR_UNITY_EDITOR)
+                try
                 {
-                    API.xslam_init();
-
-                }
-            }
-
-            if (isOpen)
-            {
-                if (API.xslam_ready())
-                {
-
-                    if (!readRgbCalibrationFlag)
+                    if (UploadFreshFrame(now, tagOnly))
                     {
-                        ReadRgbCalibration();
-                    }
+                        // Read calibration after accepting the actual frame size, not the requested mode.
+                        if (!readRgbCalibrationFlag) ReadRgbCalibration();
+                        cameraData.tex = tex;
 
-                    double now = Time.realtimeSinceStartupAsDouble;
-                    bool tagOnly = XvTagRecognizerManager.IsExclusiveRgbReader;
-                    if (!ShouldRead(now, tagOnly)) return;
-                    int width = API.xslam_get_rgb_width();
-                    int height = API.xslam_get_rgb_height();
+                        cameraData.parameter.timeStamp = rgbTimestamp;
 
-                    if (CanReadFrame(width, height))
-                    {
-
-                        if (lastWidth != width || lastHeight != height)
+                        if (rgbTimestamp > 0)
                         {
-                            try
+                            if (API.xslam_get_pose_at(_poseData, rgbTimestamp))
                             {
-                                EnsureTexture(width, height);
+                                //cameraData.parameter.rotation = new Quaternion(-(float)_poseData[0], (float)_poseData[1], -(float)_poseData[2], (float)_poseData[3])*offsetRotation;
+                                //cameraData.parameter.position = new Vector3((float)_poseData[4], -(float)_poseData[5], (float)_poseData[6])+ offsetPosition;
 
-                            }
-                            catch (Exception e)
-                            {
-                                MyDebugTool.LogError(e);
-                                return;
-                            }
-                        }
-                        try
-                        {
-                            if (UploadFreshFrame(now, tagOnly))
-                            {
-                                cameraData.tex = tex;
+                                cameraData.parameter.rgb_rotation = new Quaternion(-(float)_poseData[0], (float)_poseData[1], -(float)_poseData[2], (float)_poseData[3]);
+                                cameraData.parameter.rgb_position = new Vector3((float)_poseData[4], -(float)_poseData[5], (float)_poseData[6]);
 
-                                cameraData.parameter.timeStamp = rgbTimestamp;
+                                // Preserve the 4.1.1 public fields for existing clients while
+                                // also exposing the new raw RGB pose fields.
+                                cameraData.parameter.rotation = cameraData.parameter.rgb_rotation * offsetRotation;
+                                cameraData.parameter.position = cameraData.parameter.rgb_position + offsetPosition;
 
-
-                                if (rgbTimestamp > 0)
+                                if (XvXRSdkConfig.XvXR_PLATFORM == XvXRSdkConfig.PLATFORM.XvXR_UNITY_ANDROID && XvXRManager.SDK.IsUseUserPose)
                                 {
-                                    if (API.xslam_get_pose_at(_poseData, rgbTimestamp))
-                                    {
-                                        //cameraData.parameter.rotation = new Quaternion(-(float)_poseData[0], (float)_poseData[1], -(float)_poseData[2], (float)_poseData[3])*offsetRotation;
-                                        //cameraData.parameter.position = new Vector3((float)_poseData[4], -(float)_poseData[5], (float)_poseData[6])+ offsetPosition;
-
-                                        cameraData.parameter.rgb_rotation = new Quaternion(-(float)_poseData[0], (float)_poseData[1], -(float)_poseData[2], (float)_poseData[3]);
-                                        cameraData.parameter.rgb_position = new Vector3((float)_poseData[4], -(float)_poseData[5], (float)_poseData[6]);
-
-                                        // Preserve the 4.1.1 public fields for existing clients while
-                                        // also exposing the new raw RGB pose fields.
-                                        cameraData.parameter.rotation = cameraData.parameter.rgb_rotation * offsetRotation;
-                                        cameraData.parameter.position = cameraData.parameter.rgb_position + offsetPosition;
-
-                                        if (XvXRSdkConfig.XvXR_PLATFORM == XvXRSdkConfig.PLATFORM.XvXR_UNITY_ANDROID && XvXRManager.SDK.IsUseUserPose)
-                                        {
-                                            Quaternion quaternion = cameraData.parameter.rotation;
-                                            ((XvXRAndroidDevice)XvXRManager.SDK.GetDevice()).SetSrcQuaternionUnity(quaternion, (long)rgbTimestamp * 1000000);
-                                            //Debug.Log("IsUseUserPose");
-                                        }
-                                    }
-                                    else
-                                    {
-                                        MyDebugTool.Log("RGBRecord xslam_get_pose_at faild");
-                                    }
+                                    Quaternion quaternion = cameraData.parameter.rotation;
+                                    ((XvXRAndroidDevice)XvXRManager.SDK.GetDevice()).SetSrcQuaternionUnity(quaternion, (long)rgbTimestamp * 1000000);
+                                    //Debug.Log("IsUseUserPose");
                                 }
-
-
-
-                                frameArrived?.Invoke(cameraData);
-
+                            }
+                            else
+                            {
+                                MyDebugTool.Log("RGBRecord xslam_get_pose_at faild");
                             }
                         }
-                        catch (Exception e)
-                        {
-                            MyDebugTool.LogError(e);
-                            return;
-                        }
-                        // MyDebugTool.Log("====================================");
+
+                        frameArrived?.Invoke(cameraData);
+
                     }
+                }
+                catch (Exception e)
+                {
+                    MyDebugTool.LogError(e);
+                    return;
                 }
             }
         }
@@ -420,47 +428,67 @@ namespace Singray.Foundation
         private Vector3 offsetPosition;
         private Quaternion offsetRotation;
 
+        private void ResetRgbCalibration()
+        {
+            readRgbCalibrationFlag = false;
+            offsetPosition = Vector3.zero;
+            offsetRotation = Quaternion.identity;
+            // A failed native read must not expose calibration from the previous texture to MR.
+            ref var p = ref cameraData.parameter;
+            p.width = p.height = p.focal = p.fx = p.fy = p.cx = p.cy = 0f;
+            p.k1 = p.k2 = p.k3 = p.p1 = p.p2 = 0f;
+            p.rgb_extrinsic_pos = offsetPosition;
+            p.rgb_extrinsic_rot = offsetRotation;
+        }
+
+        private static bool ValidIntrinsics(pdm source, int width, int height)
+        {
+            var k = source.K;
+            if (k == null || k.Length < 11 || k[9] != width || k[10] != height || k[0] <= 0 || k[1] <= 0) return false;
+            for (int i = 0; i < 9; i++)
+                if (double.IsNaN(k[i]) || Math.Abs(k[i]) > float.MaxValue) return false;
+            return true;
+        }
+
+        internal static pdm SelectIntrinsics(rgb_calibration calibration, int width, int height)
+        {
+            if (width == 640 && height == 480) return calibration.intrinsic480;
+            if (width == 1280 && height == 720) return calibration.intrinsic720;
+            if (width == 1920 && height == 1080) return calibration.intrinsic1080;
+            if (width != 3840 || height != 2160) return calibration.intrinsic720;
+
+            // G2 exposes no native 4K record. Assume the same field of view as the
+            // selected 16:9 source. Scale only pixel coordinates, never distortion.
+            var source = calibration.intrinsic1080;
+            if (!ValidIntrinsics(source, 1920, 1080))
+            {
+                source = calibration.intrinsic720;
+                if (!ValidIntrinsics(source, 1280, 720)) return default;
+            }
+            var k = (double[])source.K.Clone();
+            double scale = width / k[9];
+            for (int i = 0; i < 4; i++) k[i] *= scale;
+            k[9] = width;
+            k[10] = height;
+            var scaled = new pdm { K = k };
+            return ValidIntrinsics(scaled, width, height) ? scaled : default;
+        }
+
         void ReadRgbCalibration()
         {
             API.rgb_calibration rgb_Calibration = default(API.rgb_calibration);
             if (API.readRGBCalibration(ref rgb_Calibration))
             {
-                float near = 0.3f;
-                float far = 1000f;
-                MyDebugTool.Log("readRGBCalibration");
-                pdm pdm = rgb_Calibration.intrinsic720;
-
-
-
-                switch (cameraParameter.rgbResolution)
+                pdm pdm = SelectIntrinsics(rgb_Calibration, lastWidth, lastHeight);
+                bool legacy = (lastWidth == 320 && lastHeight == 240) || (lastWidth == 2560 && lastHeight == 1920);
+                if (!ValidIntrinsics(pdm, legacy ? 1280 : lastWidth, legacy ? 720 : lastHeight) ||
+                    rgb_Calibration.extrinsic.translation == null || rgb_Calibration.extrinsic.translation.Length < 3 ||
+                    rgb_Calibration.extrinsic.rotation == null || rgb_Calibration.extrinsic.rotation.Length < 9) return;
+                if (lastWidth == 3840 && lastHeight == 2160)
                 {
-                    case RgbResolution.RGB_1920x1080:
-                        pdm = rgb_Calibration.intrinsic1080;
-
-                        break;
-                    case RgbResolution.RGB_1280x720:
-                        pdm = rgb_Calibration.intrinsic720;
-
-                        break;
-                    case RgbResolution.RGB_640x480:
-                        pdm = rgb_Calibration.intrinsic480;
-
-                        break;
-                    case RgbResolution.RGB_320x240:
-                        break;
-                    case RgbResolution.RGB_2560x1920:
-                        break;
-                    default:
-                        break;
+                    string source = ValidIntrinsics(rgb_Calibration.intrinsic1080, 1920, 1080) ? "1080p" : "720p";
+                    Debug.Log($"[RGB-LIFE] estimated intrinsics source={source} output=3840x2160 fx={pdm.K[0]:F2} fy={pdm.K[1]:F2} cx={pdm.K[2]:F2} cy={pdm.K[3]:F2}");
                 }
-
-
-                //intrinsic720
-                //Matrix4x4 proj = Singray.Engine.XvXRBaseDevice.PerspectiveOffCenter((float)pdm.K[0], (float)pdm.K[1],
-                //     (float)pdm.K[2], (float)pdm.K[3], (float)pdm.K[9], (float)pdm.K[10], near, far);
-
-                //camera.fieldOfView = 2 * Mathf.Atan(1 / proj[1, 1]) * Mathf.Rad2Deg;
-                //camera.projectionMatrix = proj;
 
                 _T = new double[3] { rgb_Calibration.extrinsic.translation[0], -rgb_Calibration.extrinsic.translation[1], rgb_Calibration.extrinsic.translation[2] };
 
@@ -505,7 +533,7 @@ namespace Singray.Foundation
             }
             else
             {
-                MyDebugTool.Log("RGBRecord readStereoFisheyesCalibration faild");
+                MyDebugTool.Log("RGB calibration read failed.");
             }
         }
     }
