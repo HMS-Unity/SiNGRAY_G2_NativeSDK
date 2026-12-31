@@ -39,10 +39,20 @@ namespace Singray.Foundation
                 Invoke(panel, "Initialize", demo, manager);
                 var controls = (GameObject)typeof(XvRgbResolutionPanel).GetField("controls", Instance).GetValue(panel);
                 var buttons = controls.GetComponentsInChildren<Interactable>(true);
-                Require(buttons.Length == 6, "Expected six RGB resolution buttons without duplicate setup.");
-                string[] labels = { "320x240", "640x480", "1280x720", "1920x1080", "2560x1920", "3840x2160" };
-                foreach (string label in labels)
-                    Require(buttons.Any(button => button.name == "RGB " + label), "Missing RGB mode " + label);
+                var modes = new[] { RgbResolution.RGB_640x480, RgbResolution.RGB_1280x720,
+                    RgbResolution.RGB_1920x1080, RgbResolution.RGB_3840x2160 };
+                string[] labels = { "640x480", "1280x720", "1920x1080", "3840x2160" };
+                const BindingFlags staticFields = BindingFlags.Static | BindingFlags.NonPublic;
+                var configured = (RgbResolution[])typeof(XvRgbResolutionPanel).GetField("Modes", staticFields).GetValue(null);
+                Require(configured.SequenceEqual(modes), "Unexpected Viewer RGB mode or order.");
+                Require(buttons.Length == modes.Length, "Expected four RGB resolution buttons without duplicate setup.");
+                for (int i = 0; i < modes.Length; i++)
+                {
+                    manager.XvARCameraParameter.rgbResolution = modes[i];
+                    Require(buttons[i].name == "RGB " + labels[i] && (string)Invoke(panel, "ModeLabel") == labels[i] &&
+                        manager.Width + "x" + manager.Height == labels[i], "Incorrect RGB mode binding for " + labels[i]);
+                }
+                manager.XvARCameraParameter.rgbResolution = RgbResolution.RGB_1280x720;
                 Require(buttons.All(button => button.OnClick.GetPersistentEventCount() == 0),
                     "RGB buttons retained a cloned Start/Stop persistent callback.");
                 var images = new[] { demo.arCameraImage, demo.tofCameraImage, demo.tofIRCameraImage,
@@ -72,6 +82,11 @@ namespace Singray.Foundation
                 var status = (TMP_Text)typeof(XvRgbResolutionPanel).GetField("status", Instance).GetValue(panel);
                 Invoke(panel, "NotifyStarted");
                 frame = new Texture2D(16, 16);
+                string waiting = status.text;
+                foreach (double invalid in new[] { 0d, -1d, double.NaN, double.PositiveInfinity })
+                    Invoke(panel, "OnFrame", new cameraData { tex = frame, texWidth = 1280, texHeight = 720,
+                        parameter = new CameraParameter { timeStamp = invalid } });
+                Require(status.text == waiting, "Invalid RGB timestamps must not confirm a frame.");
                 Invoke(panel, "OnFrame", new cameraData { tex = frame, texWidth = 640, texHeight = 480,
                     parameter = new CameraParameter { timeStamp = 1 } });
                 Require(status.text.Contains("1280x720") && status.text.Contains("640x480") && status.text.Contains("SIZE MISMATCH"),
@@ -85,7 +100,9 @@ namespace Singray.Foundation
                 Require(!status.text.Contains("SIZE MISMATCH") && status.text.Contains("Actual: 1280x720"),
                     "Supported-mode preview status did not recover.");
                 Invoke(panel, "NotifyStopped");
-                Require(status.text.Contains("RGB stopped"), "Stop did not reset Viewer status.");
+                Invoke(panel, "OnFrame", new cameraData { tex = frame, texWidth = 1280, texHeight = 720,
+                    parameter = new CameraParameter { timeStamp = 3 } });
+                Require(status.text.Contains("RGB stopped"), "A late RGB frame changed the stopped status.");
 
                 var switchProbeObject = new GameObject("RGB switch guard probe");
                 SceneManager.MoveGameObjectToScene(switchProbeObject, scene);
@@ -93,15 +110,32 @@ namespace Singray.Foundation
                 typeof(XvRgbResolutionPanel).GetField("owner", Instance).SetValue(switchProbe, demo);
                 typeof(XvRgbResolutionPanel).GetField("cameras", Instance).SetValue(switchProbe, manager);
                 typeof(XvRgbResolutionPanel).GetField("status", Instance).SetValue(switchProbe, status);
+                foreach (var hidden in new[] { RgbResolution.RGB_320x240, RgbResolution.RGB_2560x1920 })
+                {
+                    manager.XvARCameraParameter.rgbResolution = hidden;
+                    Require((string)Invoke(switchProbe, "ModeLabel") == manager.Width + "x" + manager.Height,
+                        "Legacy SDK mode no longer reports the requested dimensions.");
+                    manager.XvARCameraParameter.rgbResolution = RgbResolution.RGB_1280x720;
+                    Invoke(switchProbe, "SelectResolution", hidden);
+                    Require(status.text.Contains("RGB stopped") &&
+                        manager.XvARCameraParameter.rgbResolution == RgbResolution.RGB_1280x720,
+                        "Viewer accepted a hidden RGB mode.");
+                }
                 var otherOwner = new object();
                 var lease = typeof(XvCameraManager).Assembly.GetType("Singray.Foundation.XvCaptureLease", true);
                 const BindingFlags leaseFlags = BindingFlags.Static | BindingFlags.NonPublic;
                 object LeaseCall(string method, object owner) => lease.GetMethod(method, leaseFlags)
                     .Invoke(null, new[] { (object)XvCameraStreamType.ARCameraStream, owner });
                 LeaseCall("Register", manager);
-                LeaseCall("Register", otherOwner);
                 try
                 {
+                    var restart = (System.Collections.IEnumerator)Invoke(switchProbe, "RestartPreview", RgbResolution.RGB_3840x2160);
+                    Require(restart.MoveNext() && restart.MoveNext(), "RGB texture release must precede restart.");
+                    LeaseCall("Register", otherOwner);
+                    Require(!restart.MoveNext() && status.text.Contains("in use by another feature") &&
+                        manager.XvARCameraParameter.rgbResolution == RgbResolution.RGB_1280x720,
+                        "An RGB owner acquired during the switch did not prevent restart.");
+                    Invoke(switchProbe, "NotifyStopped");
                     Invoke(switchProbe, "SelectResolution", RgbResolution.RGB_3840x2160);
                     Require(status.text.Contains("in use by another feature") &&
                         manager.XvARCameraParameter.rgbResolution == RgbResolution.RGB_1280x720 &&
@@ -156,7 +190,7 @@ namespace Singray.Foundation
                     File.WriteAllBytes(output + "/rgb-controls.png", screenshot.EncodeToPNG());
                 }
                 finally { RenderTexture.active = previous; }
-                File.WriteAllText(output + "/validation.txt", "PASS: six mode controls; idempotent setup; cloned callbacks removed; " +
+                File.WriteAllText(output + "/validation.txt", "PASS: four mode controls; legacy SDK labels, invalid and late frames, deferred restart guard; idempotent setup; cloned callbacks removed; " +
                     "requested/actual mismatch; no-frame timeout; recovery; stop status; shared RGB switch guard; all original tile anchors/sizes/scales preserved; " +
                     "eight previews including four fisheyes enabled; Compute Unit hidden; ToF depth/IR horizontal UV mirroring. Grid preview rendered.\n");
                 Debug.Log("Viewer RGB control validation PASSED.");

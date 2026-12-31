@@ -11,12 +11,13 @@ namespace Singray.Foundation
     /// <summary>Device RGB mode controls for Viewer; displays measured frame size, not just the requested mode.</summary>
     public sealed class XvRgbResolutionPanel : MonoBehaviour
     {
+        // Limit the Viewer buttons only. Existing integrations can still use the other SDK modes.
         private static readonly RgbResolution[] Modes =
         {
-            RgbResolution.RGB_320x240, RgbResolution.RGB_640x480, RgbResolution.RGB_1280x720,
-            RgbResolution.RGB_1920x1080, RgbResolution.RGB_2560x1920, RgbResolution.RGB_3840x2160
+            RgbResolution.RGB_640x480, RgbResolution.RGB_1280x720,
+            RgbResolution.RGB_1920x1080, RgbResolution.RGB_3840x2160
         };
-        private static readonly string[] Labels = { "320x240", "640x480", "1280x720", "1920x1080", "2560x1920", "3840x2160" };
+        private static readonly string[] Labels = { "640x480", "1280x720", "1920x1080", "3840x2160" };
         private CameraDemo owner;
         private XvCameraManager cameras;
         private GameObject controls;
@@ -100,7 +101,8 @@ namespace Singray.Foundation
 
         internal void SelectResolution(RgbResolution mode)
         {
-            if (owner == null || cameras == null || !isActiveAndEnabled || Array.IndexOf(Modes, mode) < 0) return;
+            int index = Array.IndexOf(Modes, mode);
+            if (owner == null || cameras == null || !isActiveAndEnabled || index < 0) return;
             if (XvCaptureLease.HasOtherOwners(XvCameraStreamType.ARCameraStream, cameras))
             {
                 SetStatus("RGB is in use by another feature. Stop that feature before switching resolution.");
@@ -108,9 +110,10 @@ namespace Singray.Foundation
                 return;
             }
             if (requested && !timeoutReported && cameras.XvARCameraParameter.rgbResolution == mode) return;
-            // Stop clears the previous native stream and texture; allow deferred texture destruction to run.
-            owner.StopARCamera();
-            SetStatus("Switching RGB to " + Labels[Array.IndexOf(Modes, mode)] + "...");
+            // Keep only the latest selection during the deferred texture release.
+            if (switchRoutine == null) owner.StopARCamera();
+            else CancelPendingRestart();
+            SetStatus("Switching RGB to " + Labels[index] + "...");
             switchRoutine = StartCoroutine(RestartPreview(mode));
         }
 
@@ -119,18 +122,32 @@ namespace Singray.Foundation
             yield return null;
             yield return null;
             switchRoutine = null;
+            if (owner == null || cameras == null || !isActiveAndEnabled) yield break;
             if (XvCaptureLease.HasOtherOwners(XvCameraStreamType.ARCameraStream, cameras))
             {
                 SetStatus("RGB is in use by another feature. Select a resolution after it stops.");
                 Debug.LogWarning("[Viewer RGB] restart blocked by another RGB owner", this);
                 yield break;
             }
+            if (!owner.isActiveAndEnabled || !cameras.isActiveAndEnabled)
+            {
+                NotifyStopped();
+                yield break;
+            }
             cameras.XvARCameraParameter.rgbResolution = mode;
             owner.StartARCamera();
         }
 
+        private void CancelPendingRestart()
+        {
+            if (switchRoutine != null) StopCoroutine(switchRoutine);
+            switchRoutine = null;
+        }
+
         internal void NotifyStarted()
         {
+            // An explicit Start supersedes any delayed restart from a resolution button.
+            CancelPendingRestart();
             requested = true;
             receivedFrame = timeoutReported = false;
             startedAt = Time.realtimeSinceStartup;
@@ -141,8 +158,7 @@ namespace Singray.Foundation
 
         internal void NotifyStopped()
         {
-            if (switchRoutine != null) StopCoroutine(switchRoutine);
-            switchRoutine = null;
+            CancelPendingRestart();
             requested = false;
             SetStatus("RGB stopped. Select a resolution to start.");
         }
@@ -159,9 +175,12 @@ namespace Singray.Foundation
 
         private void OnFrame(cameraData frame)
         {
-            if (!requested || frame == null || frame.tex == null || frame.parameter.timeStamp <= 0) return;
+            if (!requested || frame == null || frame.tex == null || frame.texWidth <= 0 || frame.texHeight <= 0) return;
+            double timestamp = frame.parameter.timeStamp;
+            if (timestamp <= 0 || double.IsNaN(timestamp) || double.IsInfinity(timestamp)) return;
             bool first = !receivedFrame;
             receivedFrame = true;
+            timeoutReported = false;
             if (!first && Time.realtimeSinceStartup < nextStatusAt) return;
             nextStatusAt = Time.realtimeSinceStartup + 0.5f;
             string actual = frame.texWidth + "x" + frame.texHeight;
@@ -173,8 +192,9 @@ namespace Singray.Foundation
 
         private string ModeLabel()
         {
-            int index = cameras == null ? -1 : Array.IndexOf(Modes, cameras.XvARCameraParameter.rgbResolution);
-            return index < 0 ? "unknown" : Labels[index];
+            if (cameras == null) return "unknown";
+            int index = Array.IndexOf(Modes, cameras.XvARCameraParameter.rgbResolution);
+            return index < 0 ? cameras.Width + "x" + cameras.Height : Labels[index];
         }
         private void SetStatus(string text) { if (status != null) status.text = text; }
     }
