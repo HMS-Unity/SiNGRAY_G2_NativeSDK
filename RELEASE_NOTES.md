@@ -2,13 +2,15 @@
 
 Development updates for the `dev/4.2` branch, starting October 6, 2026. Dates use Asia/Shanghai time. The version format is `4.2.0.x`, where the final component increments for each documented development update. These entries describe source snapshots, not certified device releases or published APKs. The October 6 baseline is assigned `4.2.0.1` retrospectively; its original files used earlier version labels.
 
-## Unreleased
+## 4.2.0.11 - December 31, 2026
 
-### December 31, 2026
+### Fixed
 
-- Fixed an issue that could leave Plane Detection without depth data after switching from ToF Point Cloud.
-- Moved ToF shutdown off the Unity main thread. The Samples Hub waits for the sensor to be released before opening another sample that needs it.
-- Fixed a rendering stall when starting SpatialMesh. Head tracking may still pause briefly during initialization.
+- Prevented stale RGB frames when switching resolutions or restarting the preview. Viewer now offers 640x480, 1280x720, 1920x1080 and 3840x2160.
+- Corrected 4K RGB projection by scaling the camera intrinsics from the available 16:9 calibration.
+- Moved RGB and ToF shutdown off the Unity main thread. RGB previews now release textures and frame buffers on resize or stop.
+- Restored depth data when switching from ToF Point Cloud to Plane Detection.
+- Reduced rendering stalls during SpatialMesh startup.
 
 ## 4.2.0.10 - December 30, 2026
 
